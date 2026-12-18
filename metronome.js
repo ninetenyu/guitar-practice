@@ -7,7 +7,7 @@
                [120, 'Moderato'], [156, 'Allegro'], [176, 'Vivace'], [200, 'Presto'], [Infinity, 'Prestissimo']];
   var NOTES = [2, 4, 8, 16];
   var SOUNDS = [['beep', '電子音'], ['wood', '木魚'], ['drum', '鼓組'], ['voice', '合成人聲']];
-  var NSOUNDS = [['hat', '鈸'], ['soft', '輕拍'], ['and', '合成人聲']];
+  var NSOUNDS = [['auto', '跟隨音色'], ['hat', '鈸'], ['and', '合成人聲']];
   // 每拍節奏：一拍切成幾格，1 發聲、0 休止
   var PATTERNS = [
     { id: 'q',   slots: [1],          name: '只打正拍' },
@@ -20,15 +20,14 @@
   var PAT = {}; PATTERNS.forEach(function (p) { PAT[p.id] = p; });
 
   // ---- 狀態 ----
-  // levels：每一拍的音量，3 重音、2 一般、1 輕音、0 靜音。
-  // off 打開時偶數拍是反拍 N（數成 1 N 2 N），每一格仍然是一拍、只響一聲。
-  // dbl 記錄打開 N 時有沒有把拍數加倍，關掉時才知道要不要減半。
-  var state = { v: 4, dbl: false, bpm: 100, beats: 4, note: 4, sub: 'q', off: false, sound: 'beep', nsound: 'hat',
-                vol: 80, levels: [3, 2, 2, 2] };
+  // levels：每一拍正拍的音量，3 重音、2 一般、1 輕音、0 靜音。
+  // nlevels：每一拍反拍 N 的音量。每拍節奏切成兩格（8 分、只打反拍）時，畫面會多出 N 那一格：1 N 2 N。
+  var state = { v: 5, bpm: 100, beats: 4, note: 4, sub: 'q', sound: 'beep', nsound: 'auto',
+                vol: 80, levels: [3, 2, 2, 2], nlevels: [2, 2, 2, 2] };
 
   function clamp(n, lo, hi) { return Math.min(hi, Math.max(lo, n)); }
   function has(list, id) { return list.some(function (x) { return x[0] === id; }); }
-  function isN(i) { return state.off && i % 2 === 1; }
+  function twoSlot() { return PAT[state.sub].slots.length === 2; }
 
   function normalize(s) {
     if (!s || typeof s !== 'object') return;
@@ -38,26 +37,32 @@
     if (NOTES.indexOf(s.note) >= 0) state.note = s.note;
     if (PAT[s.sub]) state.sub = s.sub;
     else if (typeof s.sub === 'number') state.sub = ({ 1: 'q', 2: 'e', 3: 't', 4: 's' })[s.sub] || 'q'; // 第 1 版
-    state.off = v >= 3 && !!s.off;                 // 第 2 版的反拍是另一種做法，不沿用
-    state.dbl = state.off && (v === 3 || !!s.dbl);
-    if (v === 3 && s.off) state.beats = clamp(state.beats * 2, 1, 12); // 第 3 版把 N 算成半拍，格數是拍數的兩倍
     if (has(SOUNDS, s.sound)) state.sound = s.sound;
-    if (v >= 4 && has(NSOUNDS, s.nsound)) state.nsound = s.nsound; // 舊版預設是合成人聲，改回預設的鈸
+    if (v >= 5 && has(NSOUNDS, s.nsound)) state.nsound = s.nsound;
     if (isFinite(s.vol)) state.vol = clamp(Math.round(s.vol), 0, 100);
-    if (Array.isArray(s.levels)) {
-      state.levels = s.levels.map(function (l) {
-        l = l | 0;
-        if (v === 1) l = l === 2 ? 3 : l === 1 ? 2 : 0; // 第 1 版只有三級
-        return clamp(l, 0, 3);
-      });
+    var fix = function (l) {
+      l = l | 0;
+      if (v === 1) l = l === 2 ? 3 : l === 1 ? 2 : 0; // 第 1 版只有三級
+      return clamp(l, 0, 3);
+    };
+    var raw = Array.isArray(s.levels) ? s.levels.map(fix) : null;
+    // 第 3、4 版用開關把 N 和正拍交錯存在 levels 裡：拆回兩個陣列，並改用 8 分節奏
+    if (raw && (v === 3 || v === 4) && s.off && (v === 3 || s.dbl)) {
+      if (v === 4) state.beats = clamp(Math.round(state.beats / 2), 1, 12);
+      state.levels = raw.filter(function (l, i) { return i % 2 === 0; });
+      state.nlevels = raw.filter(function (l, i) { return i % 2 === 1; });
+      state.sub = 'e';
+    } else if (raw) {
+      state.levels = raw;
     }
+    if (Array.isArray(s.nlevels)) state.nlevels = s.nlevels.map(function (l) { return clamp(l | 0, 0, 3); });
     fitLevels();
   }
   function fitLevels() {
-    var want = state.beats;
-    var l = state.levels.slice(0, want);
-    while (l.length < want) l.push(l.length === 0 ? 3 : 2);
-    state.levels = l;
+    var l = state.levels.slice(0, state.beats), n = state.nlevels.slice(0, state.beats);
+    while (l.length < state.beats) l.push(l.length === 0 ? 3 : 2);
+    while (n.length < state.beats) n.push(2);
+    state.levels = l; state.nlevels = n;
   }
   function load() { try { normalize(JSON.parse(localStorage.getItem(KEY))); } catch (e) {} }
   function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
@@ -66,7 +71,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var dial = $('dial'), ring = $('ring'), bpmText = $('bpmText'), term = $('term'), sig = $('sig'),
       beatsBox = $('beats'), beatsOut = $('beatsOut'), noteOut = $('noteOut'), patterns = $('patterns'),
-      offbeat = $('offbeat'), nRow = $('nRow'), vol = $('vol'), playBtn = $('play'), playIcon = $('playIcon'),
+      nRow = $('nRow'), vol = $('vol'), playBtn = $('play'), playIcon = $('playIcon'),
       tapBtn = $('tap'), timerBox = $('timer'), timeText = $('timeText'), timeLabel = $('timeLabel'),
       display = $('display');
   var DEG_PER_BPM = 6; // 轉盤每轉 6 度是 1 BPM，一圈 60 BPM
@@ -122,27 +127,29 @@
     for (var i = 0; i < TERMS.length; i++) if (state.bpm < TERMS[i][0]) { term.textContent = TERMS[i][1]; break; }
   }
   function levelName(l) { return ['靜音', '輕音', '一般', '重音'][l]; }
-  function cellLabel(i) { return state.off ? (i % 2 ? 'N' : String(i / 2 + 1)) : String(i + 1); }
-  function describe(b, i) {
-    var what = isN(i) ? '第 ' + ((i - 1) / 2 + 1) + ' 拍的反拍 N' : '第 ' + cellLabel(i) + ' 拍';
-    b.setAttribute('aria-label', what + '：' + levelName(state.levels[i]));
+  function describe(b) {
+    var i = +b.dataset.i, n = b.dataset.k === 'n';
+    b.setAttribute('aria-label', '第 ' + (i + 1) + ' 拍' + (n ? '的反拍 N' : '') + '：' + levelName((n ? state.nlevels : state.levels)[i]));
+  }
+  function addCell(kind, i) {
+    var l = (kind === 'n' ? state.nlevels : state.levels)[i];
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'beat' + (kind === 'n' ? ' n' : '');
+    b.dataset.level = l; b.dataset.i = i; b.dataset.k = kind;
+    b.style.setProperty('--lv', l);
+    b.innerHTML = '<span class="bar"><span class="fill"></span></span><span class="num">' + (kind === 'n' ? 'N' : i + 1) + '</span>';
+    describe(b);
+    beatsBox.appendChild(b);
   }
   function renderBeats() {
-    var cells = state.levels.length;
+    var two = twoSlot(), cells = state.beats * (two ? 2 : 1);
     beatsOut.textContent = state.beats;
     noteOut.textContent = state.note;
     sig.textContent = state.beats + '/' + state.note;
     beatsBox.style.gridTemplateColumns = 'repeat(' + (cells <= 8 ? cells : Math.ceil(cells / 2)) + ', minmax(0, 46px))';
     beatsBox.innerHTML = '';
-    state.levels.forEach(function (l, i) {
-      var b = document.createElement('button');
-      b.type = 'button'; b.className = 'beat' + (isN(i) ? ' n' : '');
-      b.dataset.level = l; b.dataset.i = i;
-      b.style.setProperty('--lv', l);
-      b.innerHTML = '<span class="bar"><span class="fill"></span></span><span class="num">' + cellLabel(i) + '</span>';
-      describe(b, i);
-      beatsBox.appendChild(b);
-    });
+    for (var i = 0; i < state.beats; i++) { addCell('b', i); if (two) addCell('n', i); }
+    nRow.hidden = !two;
   }
   function chips(box, list, key, after) {
     if (!box.children.length) {
@@ -175,12 +182,8 @@
       b.setAttribute('aria-pressed', String(b.dataset.sub === state.sub));
     });
   }
-  function renderOff() {
-    offbeat.setAttribute('aria-checked', String(state.off));
-    nRow.hidden = !state.off;
-  }
   function renderAll() {
-    renderBpm(); renderBeats(); renderPatterns(); renderOff();
+    renderBpm(); renderBeats(); renderPatterns();
     chips($('sounds'), SOUNDS, 'sound', preview);
     chips($('nSounds'), NSOUNDS, 'nsound', previewN);
     vol.value = state.vol;
@@ -287,21 +290,20 @@
         tone(t, 'square', [0, 880, 1175, 1760][level], g * 0.9, 0.05);
     }
   }
-  // 反拍 N
+  // 反拍 N：level 2 是平常的音量
   function nSound(t, level) {
     if (level <= 0) return;
     var g = GAIN[level];
     if (state.nsound === 'and' && voice(t, 'and', g)) return;
-    if (state.nsound === 'soft') { softSound(t, g); return; }
-    hat(t, g * 1.1);
+    if (state.nsound === 'hat') { hat(t, g * 1.1); return; }
+    subSound(t, state.sub === 'off', g / GAIN[2]);       // 只打反拍時，反拍要夠清楚
   }
-  // 輕拍：比正拍低一點、短一點的敲擊聲
-  function softSound(t, g) { tone(t, 'triangle', 620, g * 0.9, 0.06); tone(t, 'sine', 1240, g * 0.3, 0.03); }
-  // 每拍節奏裡多出來的音
-  function subSound(t, strong) {
-    if (state.sound === 'drum') hat(t, strong ? 0.5 : 0.28);
-    else if (state.sound === 'wood') tone(t, 'sine', strong ? 800 : 600, strong ? 0.5 : 0.3, 0.05);
-    else tone(t, 'square', strong ? 988 : 660, strong ? 0.45 : 0.2, 0.05);
+  // 每拍節奏裡正拍以外的音，跟著正拍音色
+  function subSound(t, strong, k) {
+    k = k || 1;
+    if (state.sound === 'drum') hat(t, (strong ? 0.5 : 0.28) * k);
+    else if (state.sound === 'wood') tone(t, 'sine', strong ? 800 : 600, (strong ? 0.5 : 0.3) * k, 0.05);
+    else tone(t, 'square', strong ? 988 : 660, (strong ? 0.45 : 0.2) * k, 0.05);
   }
   // 轉盤每轉過一格 BPM 響一下，像齒輪的答答聲
   var lastRatchet = 0;
@@ -319,22 +321,23 @@
 
   function schedule() {
     while (playing && nextTime < ctx.currentTime + 0.12) {
-      var cells = state.levels.length;
-      var slots = PAT[state.sub].slots;
-      var cellDur = 60 / state.bpm * 4 / state.note;
-      if (cellIdx >= cells) cellIdx = 0;
+      var slots = PAT[state.sub].slots, two = slots.length === 2;
+      var beatDur = 60 / state.bpm * 4 / state.note;
+      if (cellIdx >= state.beats) cellIdx = 0;
       if (subIdx >= slots.length) subIdx = 0;
       var level = state.levels[cellIdx];
       if (subIdx === 0) {
-        if (isN(cellIdx)) nSound(nextTime, level);
-        else if (slots[0]) mainSound(nextTime, level, state.off ? Math.floor(cellIdx / 2) + 1 : cellIdx + 1);
-        queue.push({ t: nextTime, i: cellIdx });
+        if (slots[0]) mainSound(nextTime, level, cellIdx + 1);
+        queue.push({ t: nextTime, i: two ? cellIdx * 2 : cellIdx, main: true });
+      } else if (two) {                                  // 反拍 N 有自己的格子和音量
+        nSound(nextTime, state.nlevels[cellIdx]);
+        queue.push({ t: nextTime, i: cellIdx * 2 + 1, main: false });
       } else if (slots[subIdx] && level > 0) {
-        subSound(nextTime, state.sub === 'off'); // 只打反拍時，反拍要夠清楚
+        subSound(nextTime, false);
       }
-      nextTime += cellDur / slots.length;
+      nextTime += beatDur / slots.length;
       subIdx++;
-      if (subIdx >= slots.length) { subIdx = 0; cellIdx = (cellIdx + 1) % cells; }
+      if (subIdx >= slots.length) { subIdx = 0; cellIdx = (cellIdx + 1) % state.beats; }
     }
     tickTimer();
   }
@@ -346,7 +349,7 @@
     if (hit) {
       var dots = beatsBox.children;
       for (var k = 0; k < dots.length; k++) dots[k].classList.toggle('on', k === hit.i);
-      if (!isN(hit.i)) {
+      if (hit.main) {
         display.classList.add('pulse');
         setTimeout(function () { display.classList.remove('pulse'); }, 90);
       }
@@ -459,11 +462,11 @@
 
   beatsBox.addEventListener('click', function (e) {
     var b = e.target.closest('.beat'); if (!b) return;
-    var i = +b.dataset.i;
-    state.levels[i] = (state.levels[i] + 3) % 4; // 3 → 2 → 1 → 0 → 3
-    b.dataset.level = state.levels[i];
-    b.style.setProperty('--lv', state.levels[i]);
-    describe(b, i);
+    var arr = b.dataset.k === 'n' ? state.nlevels : state.levels, i = +b.dataset.i;
+    arr[i] = (arr[i] + 3) % 4; // 3 → 2 → 1 → 0 → 3
+    b.dataset.level = arr[i];
+    b.style.setProperty('--lv', arr[i]);
+    describe(b);
     save();
   });
 
@@ -483,25 +486,7 @@
 
   patterns.addEventListener('click', function (e) {
     var b = e.target.closest('button'); if (!b) return;
-    state.sub = b.dataset.sub; renderPatterns(); save();
-  });
-
-  // 偶數拍變反拍 N：拍數加倍成 1 N 2 N（例如 4 拍變 8 格），每格還是一拍；關掉時還原
-  offbeat.addEventListener('click', function () {
-    var next = [];
-    if (!state.off) {
-      state.dbl = state.beats * 2 <= 12;
-      if (state.dbl) { state.levels.forEach(function (l) { next.push(l, 2); }); state.beats *= 2; }
-      else next = state.levels;
-    } else {
-      if (state.dbl) { state.levels.forEach(function (l, i) { if (i % 2 === 0) next.push(l); }); state.beats = next.length; }
-      else next = state.levels;
-      state.dbl = false;
-    }
-    state.off = !state.off;
-    state.levels = next;
-    cellIdx = 0; subIdx = 0;
-    renderOff(); renderBeats(); renderPatterns(); save();
+    state.sub = b.dataset.sub; cellIdx = 0; subIdx = 0; renderPatterns(); renderBeats(); save();
   });
 
   vol.addEventListener('input', function () { state.vol = +vol.value; applyVol(); save(); });

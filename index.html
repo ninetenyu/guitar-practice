@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>節拍器</title>
-<meta name="claude:search" content="手機可用的吉他練習工具，有四個分頁。節拍器：轉動圓形轉盤調 BPM，中間是開始暫停鍵與逐格箭頭，可把偶數拍變成反拍 N（1 N 2 N），最上方是每一拍的音量條，有電子音、木魚、鼓組、人聲數拍等音色，並顯示已練習時間。和弦：輸入或點選查吉他和弦指法圖。音階：在六線 tab 譜和指板上標出音階的音名或級數。調音：用麥克風聽吉他的音，顯示偏高或偏低（需在可使用麥克風的網址開啟）。又稱 metronome、chord chart、guitar tab、tuner。">
+<meta name="claude:search" content="手機可用的吉他練習工具，有四個分頁。節拍器：轉動圓形轉盤調 BPM，中間是開始暫停鍵與逐格箭頭，選 8 分節奏時會顯示反拍 N 的格子（1 N 2 N），最上方是每一拍的音量條，有電子音、木魚、鼓組、人聲數拍等音色，並顯示已練習時間。和弦：輸入或點選查吉他和弦指法圖。音階：在六線 tab 譜和指板上標出音階的音名或級數。調音：用麥克風聽吉他的音，顯示偏高或偏低（需在可使用麥克風的網址開啟）。又稱 metronome、chord chart、guitar tab、tuner。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@500;700&display=swap" rel="stylesheet">
 <style>
@@ -139,16 +139,16 @@ h2 { margin: 0; font-size: 14px; font-weight: 600; color: var(--muted); }
   border-radius: 50%;
   background: var(--bg);
   border: 1px solid var(--line);
-  display: flex; align-items: center; justify-content: center; gap: 6px;
+  display: flex; align-items: center; justify-content: center; gap: 2px;
 }
 .arrow {
-  width: 44px; height: 44px; padding: 0;
-  border-radius: 50%; border: 1px solid var(--line);
-  background: var(--surface);
+  width: 44px; height: 56px; padding: 0;
+  border: 0; background: none;
+  color: var(--muted);
   display: flex; align-items: center; justify-content: center;
 }
-.arrow svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-.arrow:active { background: var(--line); }
+.arrow svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.arrow:active { color: var(--accent); }
 .play {
   width: 72px; height: 72px; padding: 0;
   border: 0; border-radius: 50%;
@@ -216,13 +216,13 @@ input[type="range"]::-moz-range-thumb {
   background: var(--accent);
 }
 
-/* 點拍測速 */
+/* 點拍測速：放在設定裡的小按鈕 */
 .tap {
-  height: 52px;
-  border-radius: 14px;
-  border: 1px solid var(--ink);
-  background: var(--surface);
-  font-weight: 600; font-size: 16px;
+  height: 40px; padding: 0 16px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: transparent;
+  font-size: 14px;
 }
 .tap:active, .tap.hit { background: var(--line); }
 
@@ -397,7 +397,6 @@ input[type="range"]::-moz-range-thumb {
         </div>
       </div>
       <div class="beats" id="beats" role="group" aria-label="每一格的聲音：點一下切換重音、一般、輕音、靜音"></div>
-      <p class="hint">點音量條切換：重音 → 一般 → 輕音 → 靜音</p>
     </section>
 
     <div class="dial" id="dial" tabindex="0" role="slider" aria-label="每分鐘拍數，繞著轉盤拖動調整"
@@ -413,15 +412,9 @@ input[type="range"]::-moz-range-thumb {
     </div>
     <p class="hint">繞著轉盤拖動調整速度，箭頭一次 1 BPM（按住連續）</p>
 
-    <button class="tap" type="button" id="tap">點拍測速</button>
-
     <section class="settings" aria-label="設定">
-      <div class="set">
-        <span class="label">偶數拍變反拍 N<small>數成 1 N 2 N，N 用不同的聲音</small></span>
-        <button class="switch" type="button" id="offbeat" role="switch" aria-checked="false" aria-label="偶數拍變反拍 N"></button>
-      </div>
       <div class="set stack" id="nRow" hidden>
-        <span class="label">N 的聲音</span>
+        <span class="label">反拍 N 的聲音</span>
         <div class="chips even" id="nSounds" role="group" aria-label="N 的聲音"></div>
       </div>
       <div class="set stack">
@@ -449,12 +442,16 @@ input[type="range"]::-moz-range-thumb {
         <div class="patterns" id="patterns" role="group" aria-label="每拍節奏"></div>
       </div>
       <div class="set">
+        <span class="label">點拍測速<small>跟著音樂連點幾下</small></span>
+        <button class="tap" type="button" id="tap">點這裡</button>
+      </div>
+      <div class="set">
         <label class="label" for="vol">音量</label>
         <input type="range" id="vol" min="0" max="100" step="1" value="80">
       </div>
     </section>
 
-    <p class="note">沒有聲音時，請關閉手機的靜音模式並調高媒體音量。<br>版本 6</p>
+    <p class="note">沒有聲音時，請關閉手機的靜音模式並調高媒體音量。<br>版本 7</p>
   </section>
 
   <!-- 和弦 -->
@@ -552,8 +549,8 @@ input[type="range"]::-moz-range-thumb {
 </nav>
 
 <script src="voice.js?v=1"></script>
-<script src="metronome.js?v=6"></script>
-<script src="guitar.js?v=6"></script>
+<script src="metronome.js?v=7"></script>
+<script src="guitar.js?v=7"></script>
 <script>
 // 分頁切換（依網址的 #name）與狀態保存
 (function () {
