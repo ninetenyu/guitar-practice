@@ -6,7 +6,7 @@
   var TERMS = [[40, 'Grave'], [60, 'Largo'], [66, 'Larghetto'], [76, 'Adagio'], [108, 'Andante'],
                [120, 'Moderato'], [156, 'Allegro'], [176, 'Vivace'], [200, 'Presto'], [Infinity, 'Prestissimo']];
   var NOTES = [2, 4, 8, 16];
-  var SOUNDS = [['beep', '電子音'], ['wood', '木魚'], ['drum', '鼓組'], ['voice', '合成人聲']];
+  var SOUNDS = [['beep', '電子音'], ['wood', '木魚'], ['drum', '鼓組'], ['voice', '人聲']];
   var NSOUNDS = [['auto', '跟隨音色'], ['hat', '鈸'], ['and', '合成人聲']];
   // 每拍節奏：一拍切成幾格，1 發聲、0 休止
   var PATTERNS = [
