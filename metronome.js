@@ -257,12 +257,13 @@
     var buf = voiceBufs[name];
     if (!buf) return false;
     var s = ctx.createBufferSource(), g = ctx.createGain();
-    s.buffer = buf; g.gain.value = gain;
+    s.buffer = buf; g.gain.value = gain * VOICE_GAIN;
     s.connect(g); g.connect(master);
     s.start(t);
     return true;
   }
   var GAIN = [0, 0.4, 0.7, 1];
+  var VOICE_GAIN = 0.5;   // 人聲音檔本身很滿，壓到和其他音色差不多
   function hat(t, gain) { noise(t, gain, 0.05, 'highpass', 7000); }
 
   // 正拍：依音色與音量發聲。num 是第幾拍（人聲用）
@@ -291,9 +292,11 @@
     if (level <= 0) return;
     var g = GAIN[level];
     if (state.nsound === 'and' && voice(t, 'and', g)) return;
-    if (state.nsound === 'soft') { mainSound(t, 1, 0); return; }
-    hat(t, g * 0.55);
+    if (state.nsound === 'soft') { softSound(t, g); return; }
+    hat(t, g * 1.1);
   }
+  // 輕拍：比正拍低一點、短一點的敲擊聲
+  function softSound(t, g) { tone(t, 'triangle', 620, g * 0.9, 0.06); tone(t, 'sine', 1240, g * 0.3, 0.03); }
   // 每拍節奏裡多出來的音
   function subSound(t, strong) {
     if (state.sound === 'drum') hat(t, strong ? 0.5 : 0.28);
