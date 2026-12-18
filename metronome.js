@@ -22,12 +22,13 @@
   // ---- 狀態 ----
   // levels：每一拍正拍的音量，3 重音、2 一般、1 輕音、0 靜音。
   // nlevels：每一拍反拍 N 的音量。每拍節奏切成兩格（8 分、只打反拍）時，畫面會多出 N 那一格：1 N 2 N。
-  var state = { v: 5, bpm: 100, beats: 4, note: 4, sub: 'q', sound: 'beep', nsound: 'auto',
+  var state = { v: 5, bpm: 100, beats: 4, note: 4, sub: 'q', sound: 'beep', nsound: 'auto', showN: true,
                 vol: 80, levels: [3, 2, 2, 2], nlevels: [2, 2, 2, 2] };
 
   function clamp(n, lo, hi) { return Math.min(hi, Math.max(lo, n)); }
   function has(list, id) { return list.some(function (x) { return x[0] === id; }); }
-  function twoSlot() { return PAT[state.sub].slots.length === 2; }
+  // 反拍 N 的格子：節奏切成兩格，而且「顯示反拍 N」開著
+  function twoSlot() { return state.showN && PAT[state.sub].slots.length === 2; }
 
   function normalize(s) {
     if (!s || typeof s !== 'object') return;
@@ -39,6 +40,7 @@
     else if (typeof s.sub === 'number') state.sub = ({ 1: 'q', 2: 'e', 3: 't', 4: 's' })[s.sub] || 'q'; // 第 1 版
     if (has(SOUNDS, s.sound)) state.sound = s.sound;
     if (v >= 5 && has(NSOUNDS, s.nsound)) state.nsound = s.nsound;
+    if (typeof s.showN === 'boolean') state.showN = s.showN;
     if (isFinite(s.vol)) state.vol = clamp(Math.round(s.vol), 0, 100);
     var fix = function (l) {
       l = l | 0;
@@ -71,7 +73,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var dial = $('dial'), ring = $('ring'), bpmText = $('bpmText'), term = $('term'), sig = $('sig'),
       beatsBox = $('beats'), beatsOut = $('beatsOut'), noteOut = $('noteOut'), patterns = $('patterns'),
-      nRow = $('nRow'), vol = $('vol'), playBtn = $('play'), playIcon = $('playIcon'),
+      nRow = $('nRow'), showNBtn = $('showN'), vol = $('vol'), playBtn = $('play'), playIcon = $('playIcon'),
       tapBtn = $('tap'), timerBox = $('timer'), timeText = $('timeText'), timeLabel = $('timeLabel'),
       display = $('display');
   var DEG_PER_BPM = 6; // 轉盤每轉 6 度是 1 BPM，一圈 60 BPM
@@ -150,6 +152,7 @@
     beatsBox.innerHTML = '';
     for (var i = 0; i < state.beats; i++) { addCell('b', i); if (two) addCell('n', i); }
     nRow.hidden = !two;
+    showNBtn.setAttribute('aria-checked', String(state.showN));
   }
   function chips(box, list, key, after) {
     if (!box.children.length) {
@@ -321,7 +324,7 @@
 
   function schedule() {
     while (playing && nextTime < ctx.currentTime + 0.12) {
-      var slots = PAT[state.sub].slots, two = slots.length === 2;
+      var slots = PAT[state.sub].slots, two = twoSlot();
       var beatDur = 60 / state.bpm * 4 / state.note;
       if (cellIdx >= state.beats) cellIdx = 0;
       if (subIdx >= slots.length) subIdx = 0;
@@ -333,7 +336,7 @@
         nSound(nextTime, state.nlevels[cellIdx]);
         queue.push({ t: nextTime, i: cellIdx * 2 + 1, main: false });
       } else if (slots[subIdx] && level > 0) {
-        subSound(nextTime, false);
+        subSound(nextTime, state.sub === 'off');
       }
       nextTime += beatDur / slots.length;
       subIdx++;
@@ -487,6 +490,11 @@
   patterns.addEventListener('click', function (e) {
     var b = e.target.closest('button'); if (!b) return;
     state.sub = b.dataset.sub; cellIdx = 0; subIdx = 0; renderPatterns(); renderBeats(); save();
+  });
+
+  showNBtn.addEventListener('click', function () {
+    state.showN = !state.showN; cellIdx = 0; subIdx = 0;
+    renderBeats(); save();
   });
 
   vol.addEventListener('input', function () { state.vol = +vol.value; applyVol(); save(); });
