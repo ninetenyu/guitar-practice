@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>節拍器</title>
+<meta name="claude:search" content="手機可用的吉他練習工具，有四個分頁。節拍器：轉動圓形轉盤調 BPM，中間是開始暫停鍵與逐格箭頭，可加入反拍 N（1 N 2 N），最上方是每一拍的音量條，有電子音、木魚、鼓組、人聲數拍等音色，並顯示已練習時間。和弦：輸入或點選查吉他和弦指法圖。音階：在六線 tab 譜和指板上標出音階的音名或級數。調音：用麥克風聽吉他的音，顯示偏高或偏低（需在可使用麥克風的網址開啟）。又稱 metronome、chord chart、guitar tab、tuner。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* 版面：單欄手機 app，底部四個分頁。節拍器頁最上方是主畫面（BPM 與每拍音量條），中間是調速轉盤（中央是開始鍵與逐格箭頭），下方設定。 */
+:root {
+  --bg: #e9eeec;
+  --surface: #f8faf9;
+  --ink: #16211f;
+  --muted: #5a6966;
+  --line: #cbd5d2;
+  --accent: #b4610c;
+  --accent-ink: #fffaf2;
+  --good: #1f7a4d;
+  --font-display: "Red Hat Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font-body: system-ui, -apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1514;
+    --surface: #19221f;
+    --ink: #e8efec;
+    --muted: #8d9e9a;
+    --line: #2c3936;
+    --accent: #eba23c;
+    --accent-ink: #1c1304;
+    --good: #58c08a;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1514;
+  --surface: #19221f;
+  --ink: #e8efec;
+  --muted: #8d9e9a;
+  --line: #2c3936;
+  --accent: #eba23c;
+  --accent-ink: #1c1304;
+  --good: #58c08a;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.4;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  overscroll-behavior: none;
+}
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+[hidden] { display: none !important; }
+
+.app {
+  min-height: 100%;
+  max-width: 440px;
+  margin: 0 auto;
+  padding: 16px 20px 84px;
+  display: flex;
+  flex-direction: column;
+}
+.view { flex: 1 1 auto; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+h1 { margin: 0; font-size: 22px; line-height: 1.2; text-wrap: balance; }
+h2 { margin: 0; font-size: 14px; font-weight: 600; color: var(--muted); }
+.lead { margin: -8px 0 0; font-size: 13px; color: var(--muted); }
+
+/* 底部分頁 */
+.tabs {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+.tabs-in { max-width: 440px; margin: 0 auto; display: grid; grid-template-columns: repeat(4, 1fr); }
+.tabs a {
+  height: 60px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  color: var(--muted); text-decoration: none; font-size: 12px;
+}
+.tabs a svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tabs a[aria-current="page"] { color: var(--accent); font-weight: 700; }
+
+/* 主畫面：速度、拍號與每一格的音量條 */
+.display {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 14px 14px 12px;
+  display: flex; flex-direction: column; gap: 12px;
+}
+.display.pulse { border-color: var(--accent); }
+.disp-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.bpm {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 54px;
+  line-height: .9;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+.bpm small { font-family: var(--font-body); font-size: 12px; font-weight: 400; color: var(--muted); letter-spacing: 0; margin-left: 4px; }
+.disp-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 13px; color: var(--muted); }
+.term { color: var(--ink); font-style: italic; font-weight: 600; }
+.sig { font-family: var(--font-display); font-weight: 700; color: var(--ink); }
+.timer .time { font-family: var(--font-display); font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+.timer .tlabel { font-size: 12px; margin-left: 4px; }
+
+/* 轉盤：繞著圓盤拖動調整速度，中間是開始鍵與逐格箭頭 */
+.dial {
+  position: relative;
+  width: min(100%, 250px);
+  aspect-ratio: 1;
+  margin: 0 auto;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  touch-action: none;
+  cursor: grab;
+  user-select: none; -webkit-user-select: none;
+}
+.dial.dragging { cursor: grabbing; border-color: var(--accent); }
+.dial .ring { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; will-change: transform; }
+.dial .ring line { stroke: var(--muted); }
+.dial .ring circle { fill: var(--accent); }
+.dial-in {
+  position: absolute; inset: 15%;
+  border-radius: 50%;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+}
+.arrow {
+  width: 44px; height: 44px; padding: 0;
+  border-radius: 50%; border: 1px solid var(--line);
+  background: var(--surface);
+  display: flex; align-items: center; justify-content: center;
+}
+.arrow svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.arrow:active { background: var(--line); }
+.play {
+  width: 72px; height: 72px; padding: 0;
+  border: 0; border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-ink);
+  display: flex; align-items: center; justify-content: center;
+}
+.play:active { filter: brightness(.92); }
+.play svg { width: 30px; height: 30px; fill: currentColor; }
+.play[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+
+/* 每拍音量條 */
+.beats { display: grid; gap: 6px; justify-content: center; }
+.beat {
+  min-width: 0;
+  height: 112px;
+  padding: 0; border: 0; background: none;
+  display: flex; flex-direction: column; gap: 4px;
+}
+.beat .bar {
+  position: relative; flex: 1;
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  transition: transform .08s;
+}
+.beat .fill {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  height: calc(var(--lv) * 33.34%);
+  background: var(--muted);
+  opacity: .55;
+}
+.beat[data-level="3"] .fill { background: var(--accent); opacity: 1; }
+.beat[data-level="0"] .bar { border-style: dashed; }
+.beat.n .bar { border-radius: 8px 8px 16px 16px; }
+.beat .num {
+  font-family: var(--font-display); font-size: 13px; font-weight: 500;
+  color: var(--muted); text-align: center; line-height: 1;
+}
+.beat.n .num { color: var(--accent); font-weight: 700; }
+.beat.on .bar { border-color: var(--ink); transform: scale(1.06); }
+.beat.on .fill { background: var(--ink); opacity: 1; }
+.beat[data-level="3"].on .bar { border-color: var(--accent); }
+.beat[data-level="3"].on .fill { background: var(--accent); }
+.beat.on .num { color: var(--ink); font-weight: 700; }
+.hint { margin: 0; text-align: center; font-size: 12px; color: var(--muted); }
+
+input[type="range"] {
+  -webkit-appearance: none; appearance: none;
+  width: 100%; height: 44px; margin: 0;
+  background: transparent;
+}
+input[type="range"]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: var(--line); }
+input[type="range"]::-moz-range-track { height: 6px; border-radius: 3px; background: var(--line); }
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 30px; height: 30px; margin-top: -12px;
+  border-radius: 50%; border: 3px solid var(--surface);
+  background: var(--accent);
+  box-shadow: 0 1px 4px rgba(0,0,0,.3);
+}
+input[type="range"]::-moz-range-thumb {
+  width: 26px; height: 26px;
+  border-radius: 50%; border: 3px solid var(--surface);
+  background: var(--accent);
+}
+
+/* 點拍測速 */
+.tap {
+  height: 52px;
+  border-radius: 14px;
+  border: 1px solid var(--ink);
+  background: var(--surface);
+  font-weight: 600; font-size: 16px;
+}
+.tap:active, .tap.hit { background: var(--line); }
+
+/* 設定 */
+.settings {
+  display: flex; flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 4px 14px;
+}
+.set {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  min-height: 56px;
+  border-top: 1px solid var(--line);
+}
+.set:first-child { border-top: 0; }
+.set.stack { flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 0; }
+.set .label { font-size: 14px; color: var(--muted); flex: 0 0 auto; }
+.set .label small { display: block; font-size: 12px; }
+.stepper { display: flex; align-items: center; gap: 4px; }
+.stepper button {
+  width: 44px; height: 40px;
+  border-radius: 10px; border: 1px solid var(--line);
+  background: transparent; font-size: 20px; line-height: 1;
+}
+.stepper button:active { background: var(--line); }
+.stepper output {
+  min-width: 52px; text-align: center;
+  font-family: var(--font-display); font-weight: 700; font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.patterns { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.patterns button {
+  height: 48px; padding: 0;
+  border: 1px solid var(--line); border-radius: 10px;
+  background: transparent;
+  display: flex; align-items: center; justify-content: center;
+}
+.patterns svg { width: 36px; height: 26px; }
+.patterns button[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.patterns.disabled { opacity: .4; pointer-events: none; }
+.switch {
+  position: relative; flex: 0 0 auto;
+  width: 56px; height: 34px; padding: 0;
+  border-radius: 17px; border: 1px solid var(--line);
+  background: var(--line);
+}
+.switch::after {
+  content: ""; position: absolute; top: 3px; left: 3px;
+  width: 26px; height: 26px; border-radius: 50%;
+  background: var(--surface);
+  transition: transform .15s;
+}
+.switch[aria-checked="true"] { background: var(--accent); border-color: var(--accent); }
+.switch[aria-checked="true"]::after { transform: translateX(22px); }
+.set input[type="range"] { max-width: 210px; }
+
+/* 選項鈕（音色、根音、類型） */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips button {
+  min-width: 44px; height: 40px; padding: 0 12px;
+  border: 1px solid var(--line); border-radius: 10px;
+  background: var(--surface); font-size: 14px;
+}
+.chips.even { display: grid; grid-template-columns: repeat(auto-fit, minmax(60px, 1fr)); }
+.chips.roots { display: grid; grid-template-columns: repeat(6, 1fr); }
+.chips.roots button { padding: 0; font-family: var(--font-display); font-weight: 700; }
+.chips button[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); font-weight: 600; }
+
+.note { margin: 0; text-align: center; font-size: 12px; color: var(--muted); }
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 14px;
+  display: flex; flex-direction: column; gap: 10px;
+  min-width: 0;
+}
+
+/* 和弦 */
+.search {
+  width: 100%; height: 48px; padding: 0 14px;
+  border: 1px solid var(--line); border-radius: 12px;
+  background: var(--surface);
+  font-size: 16px;
+}
+.search-msg { margin: -8px 0 0; font-size: 13px; color: var(--accent); min-height: 18px; }
+.chord-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.chord-name { font-family: var(--font-display); font-weight: 700; font-size: 40px; line-height: 1; }
+.chord-notes { font-size: 14px; color: var(--muted); }
+.chord-notes b { color: var(--ink); font-family: var(--font-display); }
+.btn {
+  height: 44px; padding: 0 16px;
+  border: 1px solid var(--ink); border-radius: 12px;
+  background: transparent; font-weight: 600; font-size: 14px;
+  flex: 0 0 auto;
+}
+.btn:active { background: var(--line); }
+.btn[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+.diagrams { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px; }
+.diagram {
+  padding: 6px 0 4px; border: 1px solid var(--line); border-radius: 12px;
+  background: transparent; display: flex; flex-direction: column; align-items: center;
+}
+.diagram svg { width: 118px; height: 150px; }
+.diagram .frets { font-family: var(--font-display); font-size: 12px; color: var(--muted); }
+
+/* 音階 */
+.scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.scroll svg { display: block; }
+.scale-title { font-size: 18px; font-weight: 700; }
+.scale-title span { font-family: var(--font-display); }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+
+/* 調音 */
+.tuner-card { align-items: stretch; text-align: center; }
+.mic-note { font-family: var(--font-display); font-weight: 700; font-size: 72px; line-height: 1; }
+.mic-sub { font-size: 14px; color: var(--muted); min-height: 20px; }
+.meter { position: relative; height: 44px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); overflow: hidden; }
+.meter-ok { position: absolute; top: 0; bottom: 0; left: 45%; width: 10%; background: var(--good); opacity: .25; }
+.meter-mid { position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; margin-left: -1px; background: var(--muted); }
+.meter-dot {
+  position: absolute; top: 6px; bottom: 6px; left: 50%; width: 10px; margin-left: -5px;
+  border-radius: 5px; background: var(--ink);
+  transition: left .09s linear;
+}
+.meter.idle .meter-dot { opacity: .25; }
+.meter.ok .meter-dot { background: var(--good); }
+.tuner-card.ok .mic-note { color: var(--good); }
+.meter-scale { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
+.meter-scale b { font-family: var(--font-display); color: var(--ink); }
+.btn.big { height: 52px; font-size: 16px; }
+.mic-msg { margin: 0; font-size: 13px; color: var(--accent); }
+.mic-msg a { color: inherit; font-weight: 700; }
+.strings { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.string {
+  height: 64px;
+  border: 1px solid var(--line); border-radius: 12px;
+  background: var(--surface);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+}
+.string .sn { font-size: 11px; color: var(--muted); }
+.string .nn { font-family: var(--font-display); font-weight: 700; font-size: 18px; line-height: 1; }
+.string.on { background: var(--ink); border-color: var(--ink); color: var(--surface); }
+.string.on .sn { color: var(--surface); }
+
+@media (max-height: 700px) {
+  .view { gap: 10px; }
+  .app { padding-top: 12px; }
+  .dial { width: min(100%, 210px); }
+  .play { width: 60px; height: 60px; }
+  .bpm { font-size: 46px; }
+  .beat { height: 88px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .beat .bar, .switch::after { transition: none; }
+}
+</style>
+</head>
+<body>
+<main class="app">
+
+  <!-- 節拍器 -->
+  <section class="view" id="view-metro" aria-label="節拍器">
+    <section class="display" id="display" aria-label="速度與拍子">
+      <div class="disp-head">
+        <div class="bpm"><span id="bpmText">100</span><small>BPM</small></div>
+        <div class="disp-meta">
+          <span><span class="term" id="term">Andante</span>　<span class="sig" id="sig">4/4</span></span>
+          <span class="timer" id="timer"><span class="time" id="timeText">00:00</span><span class="tlabel" id="timeLabel">已練習</span></span>
+        </div>
+      </div>
+      <div class="beats" id="beats" role="group" aria-label="每一格的聲音：點一下切換重音、一般、輕音、靜音"></div>
+      <p class="hint">點音量條切換：重音 → 一般 → 輕音 → 靜音</p>
+    </section>
+
+    <div class="dial" id="dial" tabindex="0" role="slider" aria-label="每分鐘拍數，繞著轉盤拖動調整"
+         aria-valuemin="30" aria-valuemax="260" aria-valuenow="100">
+      <svg class="ring" id="ring" viewBox="0 0 100 100" aria-hidden="true"></svg>
+      <div class="dial-in">
+        <button class="arrow" type="button" id="bpmDown" aria-label="慢 1 BPM"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <button class="play" type="button" id="play" aria-pressed="false" aria-label="開始">
+          <svg id="playIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l14 8-14 8z"/></svg>
+        </button>
+        <button class="arrow" type="button" id="bpmUp" aria-label="快 1 BPM"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+      </div>
+    </div>
+    <p class="hint">繞著轉盤拖動調整速度，箭頭一次 1 BPM（按住連續）</p>
+
+    <button class="tap" type="button" id="tap">點拍測速</button>
+
+    <section class="settings" aria-label="設定">
+      <div class="set">
+        <span class="label">加入反拍 N<small>每拍中間多一格：1 N 2 N</small></span>
+        <button class="switch" type="button" id="offbeat" role="switch" aria-checked="false" aria-label="加入反拍 N"></button>
+      </div>
+      <div class="set stack" id="nRow" hidden>
+        <span class="label">N 的聲音</span>
+        <div class="chips even" id="nSounds" role="group" aria-label="N 的聲音"></div>
+      </div>
+      <div class="set stack">
+        <span class="label">正拍音色</span>
+        <div class="chips even" id="sounds" role="group" aria-label="正拍音色"></div>
+      </div>
+      <div class="set">
+        <span class="label">每小節拍數</span>
+        <div class="stepper">
+          <button type="button" id="beatsDown" aria-label="減少拍數">−</button>
+          <output id="beatsOut">4</output>
+          <button type="button" id="beatsUp" aria-label="增加拍數">+</button>
+        </div>
+      </div>
+      <div class="set">
+        <span class="label">以幾分音符為一拍</span>
+        <div class="stepper">
+          <button type="button" id="noteDown" aria-label="較長的音符">−</button>
+          <output id="noteOut">4</output>
+          <button type="button" id="noteUp" aria-label="較短的音符">+</button>
+        </div>
+      </div>
+      <div class="set stack">
+        <span class="label" id="patLabel">每拍節奏</span>
+        <div class="patterns" id="patterns" role="group" aria-label="每拍節奏"></div>
+      </div>
+      <div class="set">
+        <label class="label" for="vol">音量</label>
+        <input type="range" id="vol" min="0" max="100" step="1" value="80">
+      </div>
+    </section>
+
+    <p class="note">沒有聲音時，請關閉手機的靜音模式並調高媒體音量。</p>
+  </section>
+
+  <!-- 和弦 -->
+  <section class="view" id="view-chords" aria-label="和弦" hidden>
+    <h1>和弦查詢</h1>
+    <input class="search" type="search" id="chordSearch" placeholder="輸入和弦，例如 Am7、F#m、Bb" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="輸入和弦名稱">
+    <p class="search-msg" id="chordMsg" role="status"></p>
+    <h2>根音</h2>
+    <div class="chips roots" id="chordRoots" role="group" aria-label="根音"></div>
+    <h2>類型</h2>
+    <div class="chips" id="chordTypes" role="group" aria-label="和弦類型"></div>
+    <div class="card">
+      <div class="chord-head">
+        <div>
+          <div class="chord-name" id="chordName">C</div>
+          <div class="chord-notes" id="chordNotes"></div>
+        </div>
+        <button class="btn" type="button" id="chordPlay">彈第一個</button>
+      </div>
+      <div class="diagrams" id="diagrams"></div>
+      <p class="note">點指法圖可以聽。左邊是第 6 弦（最粗），橘色是根音，× 不彈，○ 空弦。</p>
+    </div>
+  </section>
+
+  <!-- 音階 -->
+  <section class="view" id="view-scales" aria-label="音階" hidden>
+    <h1>音階 Tab 譜</h1>
+    <h2>根音</h2>
+    <div class="chips roots" id="scaleRoots" role="group" aria-label="根音"></div>
+    <h2>音階</h2>
+    <div class="chips" id="scaleTypes" role="group" aria-label="音階類型"></div>
+    <div class="row">
+      <h2>標示</h2>
+      <div class="chips" id="scaleLabels" role="group" aria-label="標示方式"></div>
+    </div>
+    <div class="card">
+      <div class="scale-title" id="scaleTitle"></div>
+      <div class="row">
+        <span class="label" style="font-size:14px;color:var(--muted)">把位（從第幾格開始）</span>
+        <div class="stepper">
+          <button type="button" id="posDown" aria-label="往琴頭移一格">−</button>
+          <output id="posOut">5</output>
+          <button type="button" id="posUp" aria-label="往琴身移一格">+</button>
+        </div>
+      </div>
+      <div class="scroll" id="tabBox"></div>
+      <div class="row">
+        <p class="note" style="text-align:left">數字是按第幾格，上方是每個音的標示。</p>
+        <button class="btn" type="button" id="tabPlay">播放</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>整個指板</h2>
+      <div class="scroll" id="boardBox"></div>
+      <p class="note" style="text-align:left">最上面是第 1 弦（最細），和 tab 譜方向相同。可左右捲動。</p>
+    </div>
+  </section>
+
+  <!-- 調音 -->
+  <section class="view" id="view-tuner" aria-label="調音" hidden>
+    <h1>調音</h1>
+    <p class="lead">開啟麥克風後彈一條弦，指針停在中間就是準了。</p>
+    <div class="card tuner-card" id="tunerCard">
+      <div class="mic-note" id="micNote">–</div>
+      <div class="mic-sub" id="micSub">還沒開始聽</div>
+      <div class="meter idle" id="meter" aria-hidden="true"><span class="meter-ok"></span><span class="meter-mid"></span><span class="meter-dot" id="micDot"></span></div>
+      <div class="meter-scale"><span>♭ 偏低</span><b id="micCents">0 cent</b><span>偏高 ♯</span></div>
+      <button class="btn big" type="button" id="micBtn" aria-pressed="false">開啟麥克風</button>
+      <p class="mic-msg" id="micMsg" role="status"></p>
+    </div>
+    <div class="strings" id="strings" aria-label="各弦的目標音"></div>
+    <h2>調弦法</h2>
+    <div class="chips" id="tunings" role="group" aria-label="調弦法"></div>
+    <section class="settings">
+      <div class="set">
+        <span class="label">基準音 A4</span>
+        <div class="stepper">
+          <button type="button" id="a4Down" aria-label="降低基準音">−</button>
+          <output id="a4Out">440</output>
+          <button type="button" id="a4Up" aria-label="升高基準音">+</button>
+        </div>
+      </div>
+    </section>
+  </section>
+
+</main>
+
+<nav class="tabs" aria-label="分頁">
+  <div class="tabs-in">
+    <a href="#metronome" data-view="metro"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8l3 18H5z"/><path d="M12 17l5-11"/></svg>節拍器</a>
+    <a href="#chords" data-view="chords"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14M5 4v16M9.7 4v16M14.3 4v16M19 4v16M5 9.3h14M5 14.6h14"/></svg>和弦</a>
+    <a href="#scales" data-view="scales"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 10h18M3 14h18M3 18h18"/><circle cx="8" cy="10" r="1.6"/><circle cx="15" cy="14" r="1.6"/></svg>音階</a>
+    <a href="#tuner" data-view="tuner"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v8a3 3 0 006 0V3"/><path d="M12 14v7"/></svg>調音</a>
+  </div>
+</nav>
+
+<script src="voice.js"></script>
+<script src="metronome.js"></script>
+<script src="guitar.js"></script>
+<script>
+// 分頁切換（依網址的 #name）與狀態保存
+(function () {
+  var VIEWS = { metronome: 'metro', chords: 'chords', scales: 'scales', tuner: 'tuner' };
+  function show() {
+    var v = VIEWS[location.hash.slice(1)] || 'metro';
+    ['metro', 'chords', 'scales', 'tuner'].forEach(function (k) {
+      document.getElementById('view-' + k).hidden = k !== v;
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.tabs a'), function (a) {
+      if (a.dataset.view === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    });
+    if (window.Guitar) window.Guitar.leave(v);
+    window.scrollTo(0, 0);
+  }
+  window.addEventListener('hashchange', show);
+
+  function start(d) {
+    d = d || {};
+    window.Metro.boot(d.m || (d.bpm ? d : null));
+    window.Guitar.boot(d.g || null);
+    show();
+  }
+  var hot = window.claude && window.claude.hot;
+  if (hot && hot.snapshot) hot.snapshot(function () { return { m: window.Metro.state, g: window.Guitar.state }; });
+  if (hot && hot.ready) hot.ready(start); else start(hot && hot.data);
+})();
+</script>
+</body>
+</html>
