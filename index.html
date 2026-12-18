@@ -323,12 +323,12 @@ input[type="range"]::-moz-range-thumb {
 }
 .btn:active { background: var(--line); }
 .btn[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
-.diagrams { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px; }
+.diagrams { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 10px; }
 .diagram {
   padding: 6px 0 4px; border: 1px solid var(--line); border-radius: 12px;
   background: transparent; display: flex; flex-direction: column; align-items: center;
 }
-.diagram svg { width: 118px; height: 150px; }
+.diagram svg { width: 100%; max-width: 190px; height: auto; }
 .diagram .frets { font-family: var(--font-display); font-size: 12px; color: var(--muted); }
 
 /* 音階 */
@@ -455,7 +455,7 @@ input[type="range"]::-moz-range-thumb {
       </div>
     </section>
 
-    <p class="note">沒有聲音時，請關閉手機的靜音模式並調高媒體音量。<br>版本 9</p>
+    <p class="note">沒有聲音時，請關閉手機的靜音模式並調高媒體音量。<br>版本 10</p>
   </section>
 
   <!-- 和弦 -->
@@ -476,7 +476,7 @@ input[type="range"]::-moz-range-thumb {
         <button class="btn" type="button" id="chordPlay">彈第一個</button>
       </div>
       <div class="diagrams" id="diagrams"></div>
-      <p class="note">點指法圖可以聽。左邊是第 6 弦（最粗），橘色是根音，× 不彈，○ 空弦。</p>
+      <p class="note">點指法圖可以聽。左邊是琴頭，最下面是第 6 弦（最粗），橘色是根音，× 不彈，○ 空弦，下方數字是第幾格。</p>
     </div>
   </section>
 
@@ -554,7 +554,7 @@ input[type="range"]::-moz-range-thumb {
 
 <script src="voice.js?v=2"></script>
 <script src="metronome.js?v=9"></script>
-<script src="guitar.js?v=7"></script>
+<script src="guitar.js?v=10"></script>
 <script>
 // 分頁切換（依網址的 #name）與狀態保存
 (function () {

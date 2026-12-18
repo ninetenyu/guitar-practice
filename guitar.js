@@ -212,7 +212,11 @@
   var plucks = {}, out = null;
   function audio() {
     var ctx = window.Metro && window.Metro.audio();
-    if (ctx && (!out || out.context !== ctx)) { out = ctx.createGain(); out.gain.value = 0.9; out.connect(ctx.destination); }
+    if (ctx && (!out || out.context !== ctx)) {
+      out = ctx.createBiquadFilter();                   // 低通：壓掉太亮的高頻
+      out.type = 'lowpass'; out.frequency.value = 2400; out.Q.value = 0.5;
+      out.connect(ctx.destination);
+    }
     return ctx;
   }
   function freq(midi) { return state.a4 * Math.pow(2, (midi - 69) / 12); }
@@ -222,6 +226,11 @@
     var sr = ctx.sampleRate, len = Math.floor(sr * 2.4), n = Math.max(2, Math.round(sr / f));
     var buf = ctx.createBuffer(1, len, sr), d = buf.getChannelData(0), prev = 0;
     for (var i = 0; i < n; i++) { var x = Math.random() * 2 - 1; prev = d[i] = (x + prev) / 2; }
+    for (var pass = 0; pass < 3; pass++) {              // 多平滑幾次，起音不那麼尖
+      for (i = 0; i < n; i++) d[i] = (d[i] + d[(i + 1) % n] + d[(i + n - 1) % n]) / 3;
+    }
+    var pk = 0; for (i = 0; i < n; i++) pk = Math.max(pk, Math.abs(d[i]));
+    for (i = 0; i < n; i++) d[i] *= 0.9 / (pk || 1);
     for (i = n; i < len; i++) d[i] = (d[i - n] + d[i - n + 1]) * 0.5 * 0.9965;
     for (i = 0; i < 2000; i++) d[len - 1 - i] *= i / 2000;
     plucks[key] = buf;
@@ -255,24 +264,29 @@
 
   // ---- 和弦 ----
   var shown = [];
+  // 橫向指法圖：左邊是琴頭，最下面是第 6 弦，和 tab 譜同一個方向
   function chordDiagram(v, pc, flats) {
     var fretted = v.filter(function (f) { return f > 0; });
     var maxF = fretted.length ? Math.max.apply(null, fretted) : 0;
     var minF = fretted.length ? Math.min.apply(null, fretted) : 1;
     var base = maxF <= 5 ? 1 : minF;
-    var x = function (i) { return 19 + i * 16; }, top = 30, h = 20, s = '';
-    for (var r = 0; r <= 5; r++) s += '<line x1="19" x2="99" y1="' + (top + r * h) + '" y2="' + (top + r * h) + '" style="stroke:var(--muted)" stroke-width="1"/>';
-    for (var i = 0; i < 6; i++) s += '<line x1="' + x(i) + '" x2="' + x(i) + '" y1="' + top + '" y2="' + (top + 5 * h) + '" style="stroke:var(--muted)" stroke-width="1"/>';
-    if (base === 1) s += '<rect x="18" y="' + (top - 3.5) + '" width="82" height="4" style="fill:var(--ink)"/>';
-    else s += '<text x="9" y="' + (top + 14) + '" text-anchor="middle" font-size="10" font-weight="700" style="fill:var(--ink)">' + base + '</text>';
+    var y = function (i) { return 96 - i * 16; }, left = 34, w = 20, s = '';
+    for (var r = 0; r <= 5; r++) s += '<line y1="16" y2="96" x1="' + (left + r * w) + '" x2="' + (left + r * w) + '" style="stroke:var(--muted)" stroke-width="1"/>';
+    for (var i = 0; i < 6; i++) s += '<line x1="' + left + '" x2="' + (left + 5 * w) + '" y1="' + y(i) + '" y2="' + y(i) + '" style="stroke:var(--muted)" stroke-width="' + (1 + (5 - i) * 0.2) + '"/>';
+    if (base === 1) s += '<rect x="' + (left - 3.5) + '" y="15" width="4" height="82" style="fill:var(--ink)"/>';
+    for (r = 0; r < 5; r++) {
+      var n = base + r, mark = r === 0 && base > 1;
+      s += '<text x="' + (left + r * w + w / 2) + '" y="113" text-anchor="middle" font-size="' + (mark ? 10 : 8.5) + '" font-weight="' + (mark ? 700 : 400) +
+           '" style="fill:var(' + (mark ? '--ink' : '--muted') + ')">' + n + '</text>';
+    }
     v.forEach(function (f, i) {
       var isRoot = f >= 0 && (OPEN[i] + f) % 12 === pc;
-      if (f < 0) s += '<text x="' + x(i) + '" y="21" text-anchor="middle" font-size="11" style="fill:var(--muted)">×</text>';
-      else if (f === 0) s += '<circle cx="' + x(i) + '" cy="17" r="4" fill="none" stroke-width="1.5" style="stroke:var(' + (isRoot ? '--accent' : '--ink') + ')"/>';
-      else s += '<circle cx="' + x(i) + '" cy="' + (top + (f - base) * h + h / 2) + '" r="6.4" style="fill:var(' + (isRoot ? '--accent' : '--ink') + ')"/>';
-      if (f >= 0) s += '<text x="' + x(i) + '" y="145" text-anchor="middle" font-size="8.5" style="fill:var(--muted)">' + pretty(noteName(OPEN[i] + f, flats)) + '</text>';
+      if (f < 0) s += '<text x="22" y="' + (y(i) + 4) + '" text-anchor="middle" font-size="11" style="fill:var(--muted)">×</text>';
+      else if (f === 0) s += '<circle cx="22" cy="' + y(i) + '" r="4" fill="none" stroke-width="1.5" style="stroke:var(' + (isRoot ? '--accent' : '--ink') + ')"/>';
+      else s += '<circle cx="' + (left + (f - base) * w + w / 2) + '" cy="' + y(i) + '" r="6.4" style="fill:var(' + (isRoot ? '--accent' : '--ink') + ')"/>';
+      if (f >= 0) s += '<text x="145" y="' + (y(i) + 3.2) + '" text-anchor="middle" font-size="8.5" style="fill:var(--muted)">' + pretty(noteName(OPEN[i] + f, flats)) + '</text>';
     });
-    return '<svg viewBox="0 0 118 150" aria-hidden="true" font-family="system-ui, sans-serif">' + s + '</svg>';
+    return '<svg viewBox="0 0 156 118" aria-hidden="true" font-family="system-ui, sans-serif">' + s + '</svg>';
   }
   function renderChord() {
     var t = TYPE[state.ct], flats = useFlats(state.cr, state.cn, t.iv);
