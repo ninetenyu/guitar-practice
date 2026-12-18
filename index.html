@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>節拍器</title>
-<meta name="claude:search" content="手機可用的吉他練習工具，有四個分頁。節拍器：轉動圓形轉盤調 BPM，中間是開始暫停鍵與逐格箭頭，可加入反拍 N（1 N 2 N），最上方是每一拍的音量條，有電子音、木魚、鼓組、人聲數拍等音色，並顯示已練習時間。和弦：輸入或點選查吉他和弦指法圖。音階：在六線 tab 譜和指板上標出音階的音名或級數。調音：用麥克風聽吉他的音，顯示偏高或偏低（需在可使用麥克風的網址開啟）。又稱 metronome、chord chart、guitar tab、tuner。">
+<meta name="claude:search" content="手機可用的吉他練習工具，有四個分頁。節拍器：轉動圓形轉盤調 BPM，中間是開始暫停鍵與逐格箭頭，可把偶數拍變成反拍 N（1 N 2 N），最上方是每一拍的音量條，有電子音、木魚、鼓組、人聲數拍等音色，並顯示已練習時間。和弦：輸入或點選查吉他和弦指法圖。音階：在六線 tab 譜和指板上標出音階的音名或級數。調音：用麥克風聽吉他的音，顯示偏高或偏低（需在可使用麥克風的網址開啟）。又稱 metronome、chord chart、guitar tab、tuner。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@500;700&display=swap" rel="stylesheet">
 <style>
@@ -417,8 +417,8 @@ input[type="range"]::-moz-range-thumb {
 
     <section class="settings" aria-label="設定">
       <div class="set">
-        <span class="label">加入反拍 N<small>每拍中間多一格：1 N 2 N</small></span>
-        <button class="switch" type="button" id="offbeat" role="switch" aria-checked="false" aria-label="加入反拍 N"></button>
+        <span class="label">偶數拍變反拍 N<small>數成 1 N 2 N，N 用不同的聲音</small></span>
+        <button class="switch" type="button" id="offbeat" role="switch" aria-checked="false" aria-label="偶數拍變反拍 N"></button>
       </div>
       <div class="set stack" id="nRow" hidden>
         <span class="label">N 的聲音</span>

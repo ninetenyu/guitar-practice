@@ -6,8 +6,8 @@
   var TERMS = [[40, 'Grave'], [60, 'Largo'], [66, 'Larghetto'], [76, 'Adagio'], [108, 'Andante'],
                [120, 'Moderato'], [156, 'Allegro'], [176, 'Vivace'], [200, 'Presto'], [Infinity, 'Prestissimo']];
   var NOTES = [2, 4, 8, 16];
-  var SOUNDS = [['beep', '電子音'], ['wood', '木魚'], ['drum', '鼓組'], ['voice', '人聲']];
-  var NSOUNDS = [['and', '人聲 and'], ['hat', '鈸'], ['soft', '輕拍']];
+  var SOUNDS = [['beep', '電子音'], ['wood', '木魚'], ['drum', '鼓組'], ['voice', '合成人聲']];
+  var NSOUNDS = [['hat', '鈸'], ['soft', '輕拍'], ['and', '合成人聲']];
   // 每拍節奏：一拍切成幾格，1 發聲、0 休止
   var PATTERNS = [
     { id: 'q',   slots: [1],          name: '只打正拍' },
@@ -20,14 +20,14 @@
   var PAT = {}; PATTERNS.forEach(function (p) { PAT[p.id] = p; });
 
   // ---- 狀態 ----
-  // levels：每一格的音量，3 重音、2 一般、1 輕音、0 靜音。
-  // off 打開時每拍有兩格（正拍、N），所以 levels 長度是 beats × 2。
-  var state = { v: 3, bpm: 100, beats: 4, note: 4, sub: 'q', off: false, sound: 'beep', nsound: 'and',
+  // levels：每一拍的音量，3 重音、2 一般、1 輕音、0 靜音。
+  // off 打開時偶數拍是反拍 N（數成 1 N 2 N），每一格仍然是一拍、只響一聲。
+  // dbl 記錄打開 N 時有沒有把拍數加倍，關掉時才知道要不要減半。
+  var state = { v: 4, dbl: false, bpm: 100, beats: 4, note: 4, sub: 'q', off: false, sound: 'beep', nsound: 'hat',
                 vol: 80, levels: [3, 2, 2, 2] };
 
   function clamp(n, lo, hi) { return Math.min(hi, Math.max(lo, n)); }
   function has(list, id) { return list.some(function (x) { return x[0] === id; }); }
-  function div() { return state.off ? 2 : 1; }
   function isN(i) { return state.off && i % 2 === 1; }
 
   function normalize(s) {
@@ -39,8 +39,10 @@
     if (PAT[s.sub]) state.sub = s.sub;
     else if (typeof s.sub === 'number') state.sub = ({ 1: 'q', 2: 'e', 3: 't', 4: 's' })[s.sub] || 'q'; // 第 1 版
     state.off = v >= 3 && !!s.off;                 // 第 2 版的反拍是另一種做法，不沿用
+    state.dbl = state.off && (v === 3 || !!s.dbl);
+    if (v === 3 && s.off) state.beats = clamp(state.beats * 2, 1, 12); // 第 3 版把 N 算成半拍，格數是拍數的兩倍
     if (has(SOUNDS, s.sound)) state.sound = s.sound;
-    if (has(NSOUNDS, s.nsound)) state.nsound = s.nsound;
+    if (v >= 4 && has(NSOUNDS, s.nsound)) state.nsound = s.nsound; // 舊版預設是合成人聲，改回預設的鈸
     if (isFinite(s.vol)) state.vol = clamp(Math.round(s.vol), 0, 100);
     if (Array.isArray(s.levels)) {
       state.levels = s.levels.map(function (l) {
@@ -52,7 +54,7 @@
     fitLevels();
   }
   function fitLevels() {
-    var want = state.beats * div();
+    var want = state.beats;
     var l = state.levels.slice(0, want);
     while (l.length < want) l.push(l.length === 0 ? 3 : 2);
     state.levels = l;
@@ -172,9 +174,6 @@
     Array.prototype.forEach.call(patterns.children, function (b) {
       b.setAttribute('aria-pressed', String(b.dataset.sub === state.sub));
     });
-    // 反拍 N 打開時，每拍已經固定切成兩格
-    patterns.classList.toggle('disabled', state.off);
-    $('patLabel').textContent = state.off ? '每拍節奏（加入反拍 N 時不適用）' : '每拍節奏';
   }
   function renderOff() {
     offbeat.setAttribute('aria-checked', String(state.off));
@@ -301,20 +300,31 @@
     else if (state.sound === 'wood') tone(t, 'sine', strong ? 800 : 600, strong ? 0.5 : 0.3, 0.05);
     else tone(t, 'square', strong ? 988 : 660, strong ? 0.45 : 0.2, 0.05);
   }
+  // 轉盤每轉過一格 BPM 響一下，像齒輪的答答聲
+  var lastRatchet = 0;
+  function ratchet() {
+    if (!ctx || ctx.state !== 'running') return;
+    var now = performance.now();
+    if (now - lastRatchet < 22) return;                 // 轉很快時不要疊成一片
+    lastRatchet = now;
+    var t = ctx.currentTime;
+    noise(t, 0.35, 0.012, 'bandpass', 3200);
+    tone(t, 'square', 1900, 0.12, 0.008);
+  }
   function preview() { if (ensureCtx() && !playing) mainSound(ctx.currentTime + 0.03, 2, 1); }
   function previewN() { if (ensureCtx() && !playing) nSound(ctx.currentTime + 0.03, 2); }
 
   function schedule() {
     while (playing && nextTime < ctx.currentTime + 0.12) {
-      var d = div(), cells = state.levels.length;
-      var slots = state.off ? [1] : PAT[state.sub].slots;
-      var cellDur = 60 / state.bpm * 4 / state.note / d;
+      var cells = state.levels.length;
+      var slots = PAT[state.sub].slots;
+      var cellDur = 60 / state.bpm * 4 / state.note;
       if (cellIdx >= cells) cellIdx = 0;
       if (subIdx >= slots.length) subIdx = 0;
       var level = state.levels[cellIdx];
       if (subIdx === 0) {
         if (isN(cellIdx)) nSound(nextTime, level);
-        else if (slots[0]) mainSound(nextTime, level, Math.floor(cellIdx / d) + 1);
+        else if (slots[0]) mainSound(nextTime, level, state.off ? Math.floor(cellIdx / 2) + 1 : cellIdx + 1);
         queue.push({ t: nextTime, i: cellIdx });
       } else if (slots[subIdx] && level > 0) {
         subSound(nextTime, state.sub === 'off'); // 只打反拍時，反拍要夠清楚
@@ -397,6 +407,7 @@
   }
   dial.addEventListener('pointerdown', function (e) {
     if (e.target.closest('button')) return;
+    ensureCtx();                                         // 手指按下時先把聲音打開，轉動才有答答聲
     drag = { id: e.pointerId, last: angleAt(e), acc: 0, bpm: state.bpm };
     try { dial.setPointerCapture(e.pointerId); } catch (err) {}
     dial.classList.add('dragging');
@@ -406,7 +417,9 @@
     var a = angleAt(e), d = a - drag.last;
     if (d > 180) d -= 360; else if (d < -180) d += 360;
     drag.last = a; drag.acc += d;
+    var was = state.bpm;
     setBpm(drag.bpm + drag.acc / DEG_PER_BPM, true);
+    if (state.bpm !== was) ratchet();
   });
   function endDrag(e) {
     if (!drag || e.pointerId !== drag.id) return;
@@ -470,11 +483,18 @@
     state.sub = b.dataset.sub; renderPatterns(); save();
   });
 
-  // 加入反拍 N：每拍後面插入一格 N；關掉時把 N 拿掉
+  // 偶數拍變反拍 N：拍數加倍成 1 N 2 N（例如 4 拍變 8 格），每格還是一拍；關掉時還原
   offbeat.addEventListener('click', function () {
     var next = [];
-    if (!state.off) state.levels.forEach(function (l) { next.push(l, 2); });
-    else state.levels.forEach(function (l, i) { if (i % 2 === 0) next.push(l); });
+    if (!state.off) {
+      state.dbl = state.beats * 2 <= 12;
+      if (state.dbl) { state.levels.forEach(function (l) { next.push(l, 2); }); state.beats *= 2; }
+      else next = state.levels;
+    } else {
+      if (state.dbl) { state.levels.forEach(function (l, i) { if (i % 2 === 0) next.push(l); }); state.beats = next.length; }
+      else next = state.levels;
+      state.dbl = false;
+    }
     state.off = !state.off;
     state.levels = next;
     cellIdx = 0; subIdx = 0;
