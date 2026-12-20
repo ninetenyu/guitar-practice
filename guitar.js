@@ -182,7 +182,7 @@
 
   // ---- 狀態 ----
   var KEY = 'guitar.v1';
-  var state = { cr: 0, cn: 'C', ct: 'maj', sr: 9, st: 'minp', lab: 'name', pos: 5, tun: 'std', a4: 440 };
+  var state = { cr: 0, cn: 'C', ct: 'maj', sr: 9, st: 'minp', lab: 'name', pos: 5, tun: 'std', a4: 440, tauto: true };
   function clamp(n, lo, hi) { return Math.min(hi, Math.max(lo, n)); }
   function normalize(s) {
     if (!s || typeof s !== 'object') return;
@@ -194,6 +194,7 @@
     if (s.lab === 'name' || s.lab === 'deg') state.lab = s.lab;
     if (isFinite(s.pos)) state.pos = clamp(s.pos | 0, 0, 12);
     if (TUNING[s.tun]) state.tun = s.tun;
+    if (typeof s.tauto === 'boolean') state.tauto = s.tauto;
     if (isFinite(s.a4)) state.a4 = clamp(s.a4 | 0, 430, 450);
   }
   function load() { try { normalize(JSON.parse(localStorage.getItem(KEY))); } catch (e) {} }
@@ -400,6 +401,8 @@
   // ---- 調音：用麥克風聽，顯示離目標音多遠 ----
   var PAGES_URL = 'https://ninetenyu.github.io/guitar-practice/#tuner';
   var mic = null, micTimer = null, recent = [], lastHeard = 0;
+  var manual = 0;            // 關掉自動時要調的那條弦（0 是第 6 弦）
+  var done = [], okSince = 0, okString = -1; // 哪幾條弦已經調準
   function setMeter(cents, idle) {
     var c = clamp(cents, -50, 50);
     $('micDot').style.left = (50 + c) + '%';
@@ -408,26 +411,45 @@
     $('meter').classList.toggle('ok', ok);
     $('tunerCard').classList.toggle('ok', ok);
   }
+  // 把目前在調的弦和已經調準的弦畫出來
+  function paintStrings(active) {
+    Array.prototype.forEach.call($('strings').children, function (b, i) {
+      b.classList.toggle('on', i === active);
+      b.classList.toggle('done', !!done[i]);
+      b.setAttribute('aria-pressed', String(i === active));
+      var line = document.getElementById('hs' + i);
+      if (line) line.setAttribute('class', i === active ? 'on' : done[i] ? 'done' : '');
+    });
+  }
   function showIdle(text) {
     $('micNote').textContent = '–';
     $('micSub').textContent = text;
     $('micCents').textContent = '0 cent';
     setMeter(0, true);
-    Array.prototype.forEach.call($('strings').children, function (b) { b.classList.remove('on'); });
+    okSince = 0;
+    paintStrings(state.tauto ? -1 : manual);
   }
   function showPitch(f) {
     var mf = 69 + 12 * Math.log(f / state.a4) / Math.LN2, tun = TUNING[state.tun].m;
-    // 目標：離得最近的那條弦；差超過兩個半音半就當成不是在調這幾條弦，改顯示最近的音
     var si = -1, sd = 99;
     tun.forEach(function (m, i) { var d = Math.abs(mf - m); if (d < sd) { sd = d; si = i; } });
-    var target = sd <= 2.5 ? tun[si] : Math.round(mf);
-    var cents = Math.round((mf - target) * 100);
+    // 自動：目標是離得最近的那條弦，差超過兩個半音半就改顯示最近的音。手動：固定調你點的那條弦。
+    var onString = !state.tauto || sd <= 2.5;
+    if (!state.tauto) si = manual;
+    var target = onString ? tun[si] : Math.round(mf);
+    var cents = Math.round((mf - target) * 100), ok = Math.abs(cents) <= 5;
     $('micNote').textContent = pretty(SHARP[((target % 12) + 12) % 12]) + (Math.floor(target / 12) - 1);
-    var tip = Math.abs(cents) <= 5 ? '準了' : cents < 0 ? '太低，轉緊一點' : '太高，放鬆一點';
-    $('micSub').textContent = (sd <= 2.5 ? '第 ' + (6 - si) + ' 弦　' : '') + tip + '　' + f.toFixed(1) + ' Hz';
+    var tip = ok ? '準了' : cents < 0 ? '太低，轉緊一點' : '太高，放鬆一點';
+    $('micSub').textContent = (onString ? '第 ' + (6 - si) + ' 弦　' : '') + tip;
     $('micCents').textContent = (cents > 0 ? '+' : '') + cents + ' cent';
     setMeter(cents, false);
-    Array.prototype.forEach.call($('strings').children, function (b, i) { b.classList.toggle('on', sd <= 2.5 && i === si); });
+    // 連續準了超過半秒，這條弦就打勾
+    var now = performance.now();
+    if (ok && onString) {
+      if (okString !== si || !okSince) { okString = si; okSince = now; }
+      else if (now - okSince > 500) done[si] = true;
+    } else okSince = 0;
+    paintStrings(onString ? si : -1);
   }
   function listen() {
     if (!mic) return;
@@ -440,7 +462,7 @@
       lastHeard = now;
     } else if (now - lastHeard > 1500) {
       recent = [];
-      showIdle('彈一條弦');
+      showIdle(state.tauto ? '彈任一條弦開始調音' : '彈第 ' + (6 - manual) + ' 弦');
     }
   }
   function stopMic() {
@@ -478,25 +500,57 @@
         mic = { ctx: ctx, stream: stream, source: source, analyser: analyser, buf: new Float32Array(analyser.fftSize) };
         var btn = $('micBtn');
         btn.textContent = '關閉麥克風'; btn.setAttribute('aria-pressed', 'true');
-        lastHeard = 0; showIdle('彈一條弦');
+        lastHeard = 0; done = []; showIdle(state.tauto ? '彈任一條弦開始調音' : '彈第 ' + (6 - manual) + ' 弦');
         micTimer = setInterval(listen, 90);
       }, micError);
   }
   $('micBtn').addEventListener('click', function () { if (mic) stopMic(); else startMic(); });
 
+  // 琴頭示意圖：左邊由上到下是第 4、5、6 弦，右邊是第 3、2、1 弦，和真的琴頭一樣
+  var PEG_Y = [205, 150, 95, 95, 150, 205];            // 每條弦的弦鈕高度（第 6 弦到第 1 弦）
+  function drawHead() {
+    var s = '<path class="wood" d="M42 44 Q100 6 158 44 L164 232 Q150 252 131 262 L131 300 L69 300 L69 262 Q50 252 36 232 Z"/>';
+    s += '<rect class="nut" x="69" y="264" width="62" height="6" rx="2"/>';
+    for (var i = 0; i < 6; i++) {
+      var left = i < 3, px = left ? 70 : 130, py = PEG_Y[i], nx = 78 + i * 8.8;
+      s += '<rect class="key" x="' + (left ? 8 : 166) + '" y="' + (py - 13) + '" width="26" height="26" rx="9"/>';
+      s += '<line class="shaft" x1="' + (left ? 34 : 166) + '" x2="' + px + '" y1="' + py + '" y2="' + py + '"/>';
+      s += '<g id="hs' + i + '"><path class="str" d="M' + px + ' ' + py + ' L' + nx + ' 266 L' + nx + ' 300"/>';
+      s += '<circle class="post" cx="' + px + '" cy="' + py + '" r="7"/></g>';
+    }
+    $('headSvg').innerHTML = s;
+  }
   function renderTuner() {
     var tun = TUNING[state.tun];
-    chips($('tunings'), TUNINGS, function (it) { return it.id === state.tun; }, function (it) { state.tun = it.id; renderTuner(); save(); });
+    chips($('tunings'), TUNINGS, function (it) { return it.id === state.tun; }, function (it) { state.tun = it.id; done = []; renderTuner(); save(); });
     $('a4Out').textContent = state.a4;
+    $('autoBtn').setAttribute('aria-checked', String(state.tauto));
+    drawHead();
     var box = $('strings'); box.innerHTML = '';
     tun.m.forEach(function (m, i) {
-      var b = document.createElement('div');
-      b.className = 'string';
-      b.innerHTML = '<span class="sn">' + (6 - i) + ' 弦</span><span class="nn">' + pretty(SHARP[m % 12]) + (Math.floor(m / 12) - 1) + '</span>';
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'sbtn ' + (i < 3 ? 'l' : 'r');
+      b.style.top = (PEG_Y[i] / 300 * 100) + '%';
+      b.textContent = pretty(SHARP[m % 12]);
+      b.title = '第 ' + (6 - i) + ' 弦';
+      b.setAttribute('aria-label', '第 ' + (6 - i) + ' 弦 ' + pretty(SHARP[m % 12]) + (Math.floor(m / 12) - 1) + '，點一下只調這條弦');
+      b.addEventListener('click', function () {      // 點弦：改成手動，只調這條
+        manual = i; state.tauto = false; recent = [];
+        $('autoBtn').setAttribute('aria-checked', 'false');
+        showIdle(mic ? '彈第 ' + (6 - i) + ' 弦' : '第 ' + (6 - i) + ' 弦，先開啟麥克風');
+        save();
+      });
       box.appendChild(b);
     });
+    paintStrings(state.tauto ? -1 : manual);
   }
-  function stepA4(d) { state.a4 = clamp(state.a4 + d, 430, 450); plucks = {}; renderTuner(); save(); }
+  $('autoBtn').addEventListener('click', function () {
+    state.tauto = !state.tauto; recent = [];
+    this.setAttribute('aria-checked', String(state.tauto));
+    showIdle(!mic ? '還沒開始聽' : state.tauto ? '彈任一條弦開始調音' : '彈第 ' + (6 - manual) + ' 弦');
+    save();
+  });
+  function stepA4(d) { state.a4 = clamp(state.a4 + d, 430, 450); plucks = {}; done = []; renderTuner(); save(); }
   $('a4Down').addEventListener('click', function () { stepA4(-1); });
   $('a4Up').addEventListener('click', function () { stepA4(1); });
 

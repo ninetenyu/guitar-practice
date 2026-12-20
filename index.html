@@ -338,37 +338,49 @@ input[type="range"]::-moz-range-thumb {
 .scale-title span { font-family: var(--font-display); }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 
-/* 調音 */
-.tuner-card { align-items: stretch; text-align: center; }
-.mic-note { font-family: var(--font-display); font-weight: 700; font-size: 72px; line-height: 1; }
-.mic-sub { font-size: 14px; color: var(--muted); min-height: 20px; }
-.meter { position: relative; height: 44px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); overflow: hidden; }
-.meter-ok { position: absolute; top: 0; bottom: 0; left: 45%; width: 10%; background: var(--good); opacity: .25; }
+/* 調音：上面是偏差表，下面是琴頭和六條弦 */
+.tuner-card { align-items: stretch; }
+.mic-sub { font-size: 14px; color: var(--muted); min-height: 20px; text-align: left; }
+.auto { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); flex: 0 0 auto; }
+.meter { position: relative; height: 56px; border-radius: 14px; background: var(--bg); border: 1px solid var(--line); overflow: hidden; }
+.meter-ok { position: absolute; top: 0; bottom: 0; left: 45%; width: 10%; background: var(--good); opacity: .22; }
 .meter-mid { position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; margin-left: -1px; background: var(--muted); }
+.meter-end { position: absolute; top: 50%; transform: translateY(-50%); font-size: 20px; color: var(--muted); }
+.meter-end.l { left: 12px; } .meter-end.r { right: 12px; }
 .meter-dot {
-  position: absolute; top: 6px; bottom: 6px; left: 50%; width: 10px; margin-left: -5px;
-  border-radius: 5px; background: var(--ink);
+  position: absolute; top: 50%; left: 50%; width: 30px; height: 30px; margin: -15px 0 0 -15px;
+  border-radius: 50%; border: 3px solid var(--ink); background: var(--surface);
   transition: left .09s linear;
 }
-.meter.idle .meter-dot { opacity: .25; }
-.meter.ok .meter-dot { background: var(--good); }
+.meter.idle .meter-dot { opacity: .3; }
+.meter.ok .meter-dot { border-color: var(--good); background: var(--good); }
+.tuner-read { align-items: baseline; }
+.mic-note { font-family: var(--font-display); font-weight: 700; font-size: 44px; line-height: 1; }
+.mic-cents { font-family: var(--font-display); font-size: 16px; color: var(--muted); }
 .tuner-card.ok .mic-note { color: var(--good); }
-.meter-scale { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
-.meter-scale b { font-family: var(--font-display); color: var(--ink); }
 .btn.big { height: 52px; font-size: 16px; }
 .mic-msg { margin: 0; font-size: 13px; color: var(--accent); }
 .mic-msg a { color: inherit; font-weight: 700; }
-.strings { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
-.string {
-  height: 64px;
-  border: 1px solid var(--line); border-radius: 12px;
+.head { position: relative; width: 320px; max-width: 100%; height: 300px; margin: 0 auto; }
+.head svg { position: absolute; left: 50%; top: 0; width: 200px; height: 300px; margin-left: -100px; }
+.head .wood { fill: var(--surface); stroke: var(--line); stroke-width: 2; }
+.head .nut { fill: var(--muted); }
+.head .key { fill: var(--line); }
+.head .shaft { stroke: var(--line); stroke-width: 4; }
+.head .str { fill: none; stroke: var(--muted); stroke-width: 1.6; }
+.head .post { fill: var(--bg); stroke: var(--muted); stroke-width: 2; }
+.head g.on .str { stroke: var(--accent); stroke-width: 2.6; }
+.head g.on .post { stroke: var(--accent); fill: var(--accent); }
+.head g.done .str, .head g.done .post { stroke: var(--good); }
+.sbtn {
+  position: absolute; width: 52px; height: 52px; margin-top: -26px; padding: 0;
+  border-radius: 50%; border: 1px solid var(--line);
   background: var(--surface);
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  font-family: var(--font-display); font-weight: 700; font-size: 18px;
 }
-.string .sn { font-size: 11px; color: var(--muted); }
-.string .nn { font-family: var(--font-display); font-weight: 700; font-size: 18px; line-height: 1; }
-.string.on { background: var(--ink); border-color: var(--ink); color: var(--surface); }
-.string.on .sn { color: var(--surface); }
+.sbtn.l { left: 0; } .sbtn.r { right: 0; }
+.sbtn.done { border-color: var(--good); color: var(--good); border-width: 2px; }
+.sbtn.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 
 @media (max-height: 700px) {
   .view { gap: 10px; }
@@ -455,7 +467,7 @@ input[type="range"]::-moz-range-thumb {
       </div>
     </section>
 
-    <p class="note">沒有聲音時，請關閉手機的靜音模式並調高媒體音量。<br>版本 10</p>
+    <p class="note">沒有聲音時，請關閉手機的靜音模式並調高媒體音量。<br>版本 11</p>
   </section>
 
   <!-- 和弦 -->
@@ -517,16 +529,24 @@ input[type="range"]::-moz-range-thumb {
   <!-- 調音 -->
   <section class="view" id="view-tuner" aria-label="調音" hidden>
     <h1>調音</h1>
-    <p class="lead">開啟麥克風後彈一條弦，指針停在中間就是準了。</p>
+    <p class="lead">開啟麥克風後彈一條弦，圓點停在中間就是準了。點琴頭旁的音名可以只調那一條弦。</p>
     <div class="card tuner-card" id="tunerCard">
-      <div class="mic-note" id="micNote">–</div>
-      <div class="mic-sub" id="micSub">還沒開始聽</div>
-      <div class="meter idle" id="meter" aria-hidden="true"><span class="meter-ok"></span><span class="meter-mid"></span><span class="meter-dot" id="micDot"></span></div>
-      <div class="meter-scale"><span>♭ 偏低</span><b id="micCents">0 cent</b><span>偏高 ♯</span></div>
+      <div class="row">
+        <span class="mic-sub" id="micSub">還沒開始聽</span>
+        <span class="auto"><span>自動</span><button class="switch" type="button" id="autoBtn" role="switch" aria-checked="true" aria-label="自動判斷是哪一條弦"></button></span>
+      </div>
+      <div class="meter idle" id="meter" aria-hidden="true"><span class="meter-ok"></span><span class="meter-mid"></span><span class="meter-end l">♭</span><span class="meter-end r">♯</span><span class="meter-dot" id="micDot"></span></div>
+      <div class="row tuner-read">
+        <span class="mic-note" id="micNote">–</span>
+        <b class="mic-cents" id="micCents">0 cent</b>
+      </div>
       <button class="btn big" type="button" id="micBtn" aria-pressed="false">開啟麥克風</button>
       <p class="mic-msg" id="micMsg" role="status"></p>
     </div>
-    <div class="strings" id="strings" aria-label="各弦的目標音"></div>
+    <div class="head">
+      <svg id="headSvg" viewBox="0 0 200 300" aria-hidden="true"></svg>
+      <div id="strings" role="group" aria-label="各弦：點一下只調那條弦"></div>
+    </div>
     <h2>調弦法</h2>
     <div class="chips" id="tunings" role="group" aria-label="調弦法"></div>
     <section class="settings">
@@ -554,7 +574,7 @@ input[type="range"]::-moz-range-thumb {
 
 <script src="voice.js?v=2"></script>
 <script src="metronome.js?v=9"></script>
-<script src="guitar.js?v=10"></script>
+<script src="guitar.js?v=11"></script>
 <script>
 // 分頁切換（依網址的 #name）與狀態保存
 (function () {
