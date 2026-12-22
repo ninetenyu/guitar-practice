@@ -54,6 +54,15 @@
       aug: [X, X, 0, 3, 3, 2], '6': [X, X, 0, 2, 0, 2], m6: [X, X, 0, 2, 0, 1], '5': [X, X, 0, 2, 3, X],
       m7b5: [X, X, 0, 1, 1, 1], dim7: [X, X, 0, 1, 0, 1], '7sus4': [X, X, 0, 2, 1, 3] } }
   ];
+  // 另外兩個指型（C 指型、G 指型），湊滿 CAGED 五個把位
+  SHAPES.push(
+    { base: 0, s: {                       // 根音在第 5 弦（C 指型）
+      maj: [X, 3, 2, 0, 1, 0], m: [X, 3, 1, 0, 1, X], '7': [X, 3, 2, 3, 1, 0], maj7: [X, 3, 2, 0, 0, 0],
+      m7: [X, 3, 1, 3, 1, X], '6': [X, 3, 2, 2, 1, 0], add9: [X, 3, 2, 0, 3, 0], sus4: [X, 3, 3, 0, 1, 1] } },
+    { base: 7, s: {                       // 根音在第 6 弦（G 指型）
+      maj: [3, 2, 0, 0, 0, 3], m: [3, 1, 0, 0, 3, 3], '7': [3, 2, 0, 0, 0, 1], maj7: [3, 2, 0, 0, 0, 2],
+      m7: [3, 1, 3, 0, 3, X], '6': [3, 2, 0, 0, 0, 0], add9: [3, 2, 0, 2, 0, 3], sus4: [3, 3, 0, 0, 1, 3] } }
+  );
   // 常用的開放和弦，排在最前面。-1 是不彈。
   var OPEN_CHORDS = {
     '0:maj': [[-1, 3, 2, 0, 1, 0]], '0:7': [[-1, 3, 2, 3, 1, 0]], '0:maj7': [[-1, 3, 2, 0, 0, 0]],
@@ -81,7 +90,7 @@
     var seen = {};
     return list.concat(shaped).filter(function (v) {
       var k = v.join(','); if (seen[k]) return false; seen[k] = 1; return true;
-    }).slice(0, 4);
+    }).slice(0, 5);
   }
 
   var SCALES = [
@@ -403,13 +412,37 @@
   var mic = null, micTimer = null, recent = [], lastHeard = 0;
   var manual = 0;            // 關掉自動時要調的那條弦（0 是第 6 弦）
   var done = [], okSince = 0, okString = -1; // 哪幾條弦已經調準
+  // 圓點不直接跳到新位置，而是每一格畫面往目標靠近一點，看得出它正在接近
+  var dotTarget = 0, dotCur = 0, dotRaf = 0, dotT = 0;
+  function dotStep(ts) {
+    var dt = Math.min(100, Math.max(0, ts - dotT)); dotT = ts;
+    dotCur += (dotTarget - dotCur) * (1 - Math.exp(-dt / 260));
+    $('micDot').style.left = (50 + dotCur) + '%';
+    dotRaf = Math.abs(dotTarget - dotCur) > 0.05 ? requestAnimationFrame(dotStep) : 0;
+  }
   function setMeter(cents, idle) {
-    var c = clamp(cents, -50, 50);
-    $('micDot').style.left = (50 + c) + '%';
+    dotTarget = clamp(cents, -50, 50);
+    if (!dotRaf) { dotT = performance.now(); dotRaf = requestAnimationFrame(dotStep); }
     $('meter').classList.toggle('idle', !!idle);
     var ok = !idle && Math.abs(cents) <= 5;
     $('meter').classList.toggle('ok', ok);
     $('tunerCard').classList.toggle('ok', ok);
+  }
+  // 調準時的提示音：兩個往上的高音。音高在偵測範圍以外，麥克風聽到也不會被當成弦音
+  var lastChime = 0, chimed = false;
+  function chime() {
+    var ctx = audio(), now = performance.now();
+    if (!ctx || now - lastChime < 2500) return;
+    lastChime = now;
+    [[1318.5, 0], [1760, 0.13]].forEach(function (n) {
+      var o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime + 0.02 + n[1];
+      o.type = 'sine'; o.frequency.value = n[0];
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.3, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.45);
+      o.connect(g); g.connect(ctx.destination);
+      o.start(t); o.stop(t + 0.5);
+    });
   }
   // 把目前在調的弦和已經調準的弦畫出來
   function paintStrings(active) {
@@ -446,8 +479,8 @@
     // 連續準了超過半秒，這條弦就打勾
     var now = performance.now();
     if (ok && onString) {
-      if (okString !== si || !okSince) { okString = si; okSince = now; }
-      else if (now - okSince > 500) done[si] = true;
+      if (okString !== si || !okSince) { okString = si; okSince = now; chimed = false; }
+      else if (now - okSince > 500) { done[si] = true; if (!chimed) { chimed = true; chime(); } }
     } else okSince = 0;
     paintStrings(onString ? si : -1);
   }

@@ -212,7 +212,11 @@
       if (!AC) return false;
       ctx = new AC();
       master = ctx.createGain();
-      master.connect(ctx.destination);
+      // 整體放大後接一個限幅器，大聲但不破音
+      var lim = ctx.createDynamicsCompressor();
+      lim.threshold.value = -8; lim.knee.value = 6; lim.ratio.value = 14;
+      lim.attack.value = 0.002; lim.release.value = 0.08;
+      master.connect(lim); lim.connect(ctx.destination);
       applyVol();
       // 白噪音（鈸、小鼓用）
       noiseBuf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.3), ctx.sampleRate);
@@ -237,7 +241,7 @@
     if (ctx.state !== 'running') { try { ctx.resume(); } catch (e) {} }
     return true;
   }
-  function applyVol() { if (master) master.gain.value = Math.pow(state.vol / 100, 2); }
+  function applyVol() { if (master) master.gain.value = Math.pow(state.vol / 100, 2) * 2.6; }
 
   function tone(t, type, freq, gain, dur, freqEnd) {
     var o = ctx.createOscillator(), g = ctx.createGain();
@@ -352,10 +356,6 @@
     if (hit) {
       var dots = beatsBox.children;
       for (var k = 0; k < dots.length; k++) dots[k].classList.toggle('on', k === hit.i);
-      if (hit.main) {
-        display.classList.add('pulse');
-        setTimeout(function () { display.classList.remove('pulse'); }, 90);
-      }
     }
     requestAnimationFrame(frame);
   }
@@ -463,14 +463,42 @@
     setTimeout(function () { tapBtn.classList.remove('hit'); }, 90);
   });
 
-  beatsBox.addEventListener('click', function (e) {
-    var b = e.target.closest('.beat'); if (!b) return;
+  // 每格音量：按住上下滑，往上大聲、往下小聲，滑到底是靜音。點一下不會改，避免誤觸。
+  function setLevel(b, l) {
     var arr = b.dataset.k === 'n' ? state.nlevels : state.levels, i = +b.dataset.i;
-    arr[i] = (arr[i] + 3) % 4; // 3 → 2 → 1 → 0 → 3
-    b.dataset.level = arr[i];
-    b.style.setProperty('--lv', arr[i]);
+    l = clamp(l, 0, 3);
+    if (arr[i] === l) return;
+    arr[i] = l;
+    b.dataset.level = l;
+    b.style.setProperty('--lv', l);
     describe(b);
     save();
+    if (!playing && l > 0 && ensureCtx()) {              // 沒在播時讓你聽到這個音量
+      if (b.dataset.k === 'n') nSound(ctx.currentTime + 0.02, l); else mainSound(ctx.currentTime + 0.02, l, i + 1);
+    }
+  }
+  function levelOf(b) { return (b.dataset.k === 'n' ? state.nlevels : state.levels)[+b.dataset.i]; }
+  var STEP_PX = 22, slide = null;
+  beatsBox.addEventListener('pointerdown', function (e) {
+    var b = e.target.closest('.beat'); if (!b) return;
+    slide = { b: b, y: e.clientY, l: levelOf(b), id: e.pointerId };
+    try { b.setPointerCapture(e.pointerId); } catch (err) {}
+    b.classList.add('drag');
+  });
+  beatsBox.addEventListener('pointermove', function (e) {
+    if (!slide || e.pointerId !== slide.id) return;
+    setLevel(slide.b, slide.l + Math.round((slide.y - e.clientY) / STEP_PX));
+  });
+  function endSlide(e) {
+    if (!slide || e.pointerId !== slide.id) return;
+    slide.b.classList.remove('drag'); slide = null;
+  }
+  beatsBox.addEventListener('pointerup', endSlide);
+  beatsBox.addEventListener('pointercancel', endSlide);
+  beatsBox.addEventListener('keydown', function (e) {     // 鍵盤：上下鍵
+    var b = e.target.closest('.beat'); if (!b) return;
+    if (e.key === 'ArrowUp') { setLevel(b, levelOf(b) + 1); e.preventDefault(); }
+    else if (e.key === 'ArrowDown') { setLevel(b, levelOf(b) - 1); e.preventDefault(); }
   });
 
   function setBeats(n) {

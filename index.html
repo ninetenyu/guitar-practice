@@ -100,7 +100,6 @@ h2 { margin: 0; font-size: 14px; font-weight: 600; color: var(--muted); }
   padding: 14px 14px 12px;
   display: flex; flex-direction: column; gap: 12px;
 }
-.display.pulse { border-color: var(--accent); }
 .disp-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
 .bpm {
   font-family: var(--font-display);
@@ -167,7 +166,9 @@ h2 { margin: 0; font-size: 14px; font-weight: 600; color: var(--muted); }
   height: 112px;
   padding: 0; border: 0; background: none;
   display: flex; flex-direction: column; gap: 4px;
+  touch-action: none; cursor: ns-resize;
 }
+.beat.drag .bar { border-color: var(--ink); }
 .beat .bar {
   position: relative; flex: 1;
   border: 2px solid var(--line);
@@ -350,7 +351,6 @@ input[type="range"]::-moz-range-thumb {
 .meter-dot {
   position: absolute; top: 50%; left: 50%; width: 30px; height: 30px; margin: -15px 0 0 -15px;
   border-radius: 50%; border: 3px solid var(--ink); background: var(--surface);
-  transition: left .09s linear;
 }
 .meter.idle .meter-dot { opacity: .3; }
 .meter.ok .meter-dot { border-color: var(--good); background: var(--good); }
@@ -408,7 +408,7 @@ input[type="range"]::-moz-range-thumb {
           <span class="timer" id="timer"><span class="time" id="timeText">00:00</span><span class="tlabel" id="timeLabel">已練習</span></span>
         </div>
       </div>
-      <div class="beats" id="beats" role="group" aria-label="每一格的聲音：點一下切換重音、一般、輕音、靜音"></div>
+      <div class="beats" id="beats" role="group" aria-label="每一格的音量：按住上下滑，往上大聲、往下小聲，滑到底是靜音"></div>
     </section>
 
     <div class="dial" id="dial" tabindex="0" role="slider" aria-label="每分鐘拍數，繞著轉盤拖動調整"
@@ -467,7 +467,7 @@ input[type="range"]::-moz-range-thumb {
       </div>
     </section>
 
-    <p class="note">沒有聲音時，請關閉手機的靜音模式並調高媒體音量。<br>版本 11</p>
+    <p class="note">沒有聲音時，請關閉手機的靜音模式並調高媒體音量。<br>版本 12</p>
   </section>
 
   <!-- 和弦 -->
@@ -573,8 +573,8 @@ input[type="range"]::-moz-range-thumb {
 </nav>
 
 <script src="voice.js?v=2"></script>
-<script src="metronome.js?v=9"></script>
-<script src="guitar.js?v=11"></script>
+<script src="metronome.js?v=12"></script>
+<script src="guitar.js?v=12"></script>
 <script>
 // 分頁切換（依網址的 #name）與狀態保存
 (function () {
