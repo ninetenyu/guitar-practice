@@ -18,12 +18,15 @@
     { id: 's',   slots: [1, 1, 1, 1], name: '16 分音符' }
   ];
   var PAT = {}; PATTERNS.forEach(function (p) { PAT[p.id] = p; });
+  var SENS = { low: 0.05, mid: 0.025, high: 0.012 };   // 節拍練習：聲音要多大才算彈了一下
 
   // ---- 狀態 ----
   // levels：每一拍正拍的音量，3 重音、2 一般、1 輕音、0 靜音。
   // nlevels：每一拍反拍 N 的音量。每拍節奏切成兩格（8 分、只打反拍）時，畫面會多出 N 那一格：1 N 2 N。
   var state = { v: 5, bpm: 100, beats: 4, note: 4, sub: 'q', sound: 'beep', nsound: 'auto', showN: true,
-                vol: 80, levels: [3, 2, 2, 2], nlevels: [2, 2, 2, 2] };
+                vol: 80, levels: [3, 2, 2, 2], nlevels: [2, 2, 2, 2],
+                // 節拍練習：容許誤差（毫秒）、要連續幾次、以小節或拍計算、延遲校正（毫秒）、靈敏度、只看亮光
+                ptol: 60, pneed: 3, punit: 'bar', pcomp: 0, psens: 'mid', pmute: false };
 
   function clamp(n, lo, hi) { return Math.min(hi, Math.max(lo, n)); }
   function has(list, id) { return list.some(function (x) { return x[0] === id; }); }
@@ -42,6 +45,12 @@
     if (v >= 5 && has(NSOUNDS, s.nsound)) state.nsound = s.nsound;
     if (typeof s.showN === 'boolean') state.showN = s.showN;
     if (isFinite(s.vol)) state.vol = clamp(Math.round(s.vol), 0, 100);
+    if (isFinite(s.ptol)) state.ptol = clamp(Math.round(s.ptol), 30, 120);
+    if (isFinite(s.pneed)) state.pneed = clamp(Math.round(s.pneed), 1, 20);
+    if (s.punit === 'bar' || s.punit === 'beat') state.punit = s.punit;
+    if (isFinite(s.pcomp)) state.pcomp = clamp(Math.round(s.pcomp), -300, 300);
+    if (SENS[s.psens]) state.psens = s.psens;
+    if (typeof s.pmute === 'boolean') state.pmute = s.pmute;
     var fix = function (l) {
       l = l | 0;
       if (v === 1) l = l === 2 ? 3 : l === 1 ? 2 : 0; // 第 1 版只有三級
@@ -74,8 +83,8 @@
   var dial = $('dial'), ring = $('ring'), bpmText = $('bpmText'), term = $('term'), sig = $('sig'),
       beatsBox = $('beats'), beatsOut = $('beatsOut'), noteOut = $('noteOut'), patterns = $('patterns'),
       nRow = $('nRow'), showNBtn = $('showN'), vol = $('vol'), playBtn = $('play'), playIcon = $('playIcon'),
-      tapBtn = $('tap'), timerBox = $('timer'), timeText = $('timeText'), timeLabel = $('timeLabel'),
-      display = $('display');
+      timerBox = $('timer'), timeText = $('timeText'), timeLabel = $('timeLabel'),
+      display = $('display'), downbeat = $('downbeat');
   var DEG_PER_BPM = 6; // 轉盤每轉 6 度是 1 BPM，一圈 60 BPM
 
   function drawRing() {
@@ -201,7 +210,7 @@
 
   // ---- 聲音：Web Audio 預先排程，節拍不受畫面卡頓影響 ----
   var ctx = null, master = null, timer = null, playing = false;
-  var nextTime = 0, cellIdx = 0, subIdx = 0, cellCount = 0;
+  var nextTime = 0, cellIdx = 0, subIdx = 0, cellCount = 0, barNo = 0;
   var queue = [];           // 已排程、待顯示的格 {t, i}
   var wakeLock = null, noiseBuf = null, voiceBufs = {};
   var startedAt = 0, lastElapsed = 0, lastShown = -1;
@@ -241,7 +250,7 @@
     if (ctx.state !== 'running') { try { ctx.resume(); } catch (e) {} }
     return true;
   }
-  function applyVol() { if (master) master.gain.value = Math.pow(state.vol / 100, 2) * 2.6; }
+  function applyVol() { if (master) master.gain.value = (pr.on && state.pmute) ? 0 : Math.pow(state.vol / 100, 2) * 2.6; }
 
   function tone(t, type, freq, gain, dur, freqEnd) {
     var o = ctx.createOscillator(), g = ctx.createGain();
@@ -334,11 +343,14 @@
       if (subIdx >= slots.length) subIdx = 0;
       var level = state.levels[cellIdx];
       if (subIdx === 0) {
+        if (cellIdx === 0) { barNo++; prBarStart(barNo); }
         if (slots[0]) mainSound(nextTime, level, cellIdx + 1);
         queue.push({ t: nextTime, i: two ? cellIdx * 2 : cellIdx, main: true });
+        if (slots[0] && level > 0) prTarget(nextTime, two ? cellIdx * 2 : cellIdx);
       } else if (two) {                                  // 反拍 N 有自己的格子和音量
         nSound(nextTime, state.nlevels[cellIdx]);
         queue.push({ t: nextTime, i: cellIdx * 2 + 1, main: false });
+        if (state.nlevels[cellIdx] > 0) prTarget(nextTime, cellIdx * 2 + 1);
       } else if (slots[subIdx] && level > 0) {
         subSound(nextTime, state.sub === 'off');
       }
@@ -346,6 +358,7 @@
       subIdx++;
       if (subIdx >= slots.length) { subIdx = 0; cellIdx = (cellIdx + 1) % state.beats; }
     }
+    prSweep();
     tickTimer();
   }
 
@@ -356,6 +369,9 @@
     if (hit) {
       var dots = beatsBox.children;
       for (var k = 0; k < dots.length; k++) dots[k].classList.toggle('on', k === hit.i);
+      var el = dots[hit.i];                              // 重新觸發亮光（只有一格時也要閃）
+      if (el) { el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); }
+      if (hit.i === 0 && hit.main) { downbeat.classList.remove('go'); void downbeat.offsetWidth; downbeat.classList.add('go'); }
     }
     requestAnimationFrame(frame);
   }
@@ -382,7 +398,8 @@
   function start() {
     if (!ensureCtx()) { timeLabel.textContent = '此瀏覽器不支援聲音'; return; }
     playing = true;
-    cellIdx = 0; subIdx = 0; cellCount = 0; queue = [];
+    cellIdx = 0; subIdx = 0; cellCount = 0; queue = []; barNo = 0;
+    prReset();
     nextTime = ctx.currentTime + 0.08;
     startedAt = performance.now();
     lastShown = -1;
@@ -400,13 +417,184 @@
     clearInterval(timer); timer = null;
     queue = [];
     Array.prototype.forEach.call(beatsBox.children, function (d) { d.classList.remove('on'); });
+    downbeat.classList.remove('go');
     setPlayUi(false);
     renderTime();
     if (wakeLock) { try { wakeLock.release(); } catch (e) {} wakeLock = null; }
   }
 
+  // ---- 節拍練習：用麥克風聽你彈的每一下，落在拍點的容許誤差內才算對 ----
+  // 第一小節是預備，不計分。之後每個有聲音的格子都是一個要彈的拍點（靜音的格子是休息）。
+  var pr = { on: false, mic: null, targets: [], bars: {}, streak: 0, loose: [], last: 0, slow: 0 };
+  var DETECT_LAG = 0.012;   // 偵測本身固定會晚的時間（秒），先扣掉
+  function outLat() { return (ctx && (ctx.outputLatency || ctx.baseLatency)) || 0; }
+  function prHeard(t) { return t + outLat() + state.pcomp / 1000; }   // 這一拍實際被聽到的時間
+  function prCount() {
+    $('pracCount').textContent = pr.streak + ' / ' + state.pneed;
+  }
+  function prMsg(text, cls) { var el = $('pracMsg'); el.textContent = text; el.className = 'prac-msg' + (cls ? ' ' + cls : ''); }
+  function prReset() {
+    pr.targets = []; pr.bars = {}; pr.streak = 0; pr.loose = [];
+    Array.prototype.forEach.call(beatsBox.children, function (d) { d.classList.remove('hit', 'miss'); });
+    if (pr.on) { prCount(); prMsg('預備一小節，下一小節開始算'); }
+  }
+  function prBarStart(n) {
+    if (!pr.on) return;
+    pr.bars[n] = { total: 0, res: 0, ok: true, closed: false, counted: false };
+    if (pr.bars[n - 1]) { pr.bars[n - 1].closed = true; prBarCheck(n - 1); }
+    if (n === 2) prMsg('開始！跟著拍子彈');
+  }
+  function prTarget(t, i) {
+    if (!pr.on) return;
+    var tg = { t: t, i: i, bar: barNo, done: false };
+    pr.targets.push(tg); pr.bars[barNo].total++;
+    // 稍早彈下去、當時還沒排到這一拍的聲音，現在補對一次
+    for (var k = 0; k < pr.loose.length; k++) {
+      var err = pr.loose[k] - prHeard(t);
+      if (Math.abs(err) <= state.ptol / 1000) { pr.loose.splice(k, 1); prResolve(tg, true, err); break; }
+    }
+  }
+  function prBarCheck(n) {
+    var b = pr.bars[n];
+    if (!b || b.counted || n < 2 || state.punit !== 'bar') return;
+    if (!b.ok) { b.counted = true; pr.streak = 0; prCount(); }
+    else if (b.closed && b.res >= b.total && b.total > 0) { b.counted = true; pr.streak++; prCount(); prPassCheck(); }
+  }
+  function prResolve(tg, ok, err) {
+    if (tg.done) return;
+    tg.done = true;
+    var el = beatsBox.children[tg.i];
+    if (el) { el.classList.toggle('hit', ok); el.classList.toggle('miss', !ok); }
+    if (tg.bar < 2) return;                              // 預備小節不算
+    var ms = Math.round((err || 0) * 1000);
+    if (ok) prMsg(Math.abs(ms) <= 15 ? '準！' : ms < 0 ? '早 ' + (-ms) + ' 毫秒，算對' : '晚 ' + ms + ' 毫秒，算對', 'good');
+    else prMsg('第 ' + (Math.floor(tg.i / (twoSlot() ? 2 : 1)) + 1) + ' 拍' + (twoSlot() && tg.i % 2 ? '的 N' : '') + '沒對到', 'bad');
+    var b = pr.bars[tg.bar];
+    if (b) { b.res++; if (!ok) b.ok = false; }
+    if (state.punit === 'beat') { pr.streak = ok ? pr.streak + 1 : 0; prCount(); if (ok) prPassCheck(); }
+    else prBarCheck(tg.bar);
+  }
+  function prPassCheck() {
+    if (pr.streak < state.pneed) return;
+    stop();
+    prMsg('過關！連續 ' + state.pneed + (state.punit === 'bar' ? ' 小節' : ' 拍') + '都在拍點上', 'good');
+    $('pracBar').classList.add('pass');
+    var t = ctx.currentTime + 0.05;
+    [659.3, 784, 1046.5].forEach(function (f, k) {       // 過關音效，不受「只看亮光」影響
+      var o = ctx.createOscillator(), g = ctx.createGain(), s = t + k * 0.12;
+      o.type = 'triangle'; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(0.35, s + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, s + 0.5);
+      o.connect(g); g.connect(ctx.destination); o.start(s); o.stop(s + 0.55);
+    });
+  }
+  // 聽到一下：找最近、還沒對過的拍點
+  function prOnset(o) {
+    if (!playing) return;
+    var best = null, bd = 9;
+    pr.targets.forEach(function (tg) {
+      if (tg.done) return;
+      var d = Math.abs(o - prHeard(tg.t));
+      if (d < bd) { bd = d; best = tg; }
+    });
+    if (best && bd <= state.ptol / 1000) prResolve(best, true, o - prHeard(best.t));
+    else {
+      pr.loose.push(o); if (pr.loose.length > 6) pr.loose.shift();
+      if (best && barNo >= 2 && bd < 0.4) {
+        var ms = Math.round((o - prHeard(best.t)) * 1000);
+        prMsg(ms < 0 ? '太早 ' + (-ms) + ' 毫秒' : '太晚 ' + ms + ' 毫秒', 'bad');
+      }
+    }
+  }
+  // 過了容許時間還沒彈的拍點算沒對到
+  function prSweep() {
+    if (!pr.on || !playing) return;
+    var now = ctx.currentTime, tol = state.ptol / 1000;
+    pr.targets.forEach(function (tg) { if (!tg.done && now > prHeard(tg.t) + tol + 0.15) prResolve(tg, false); });
+    if (pr.targets.length > 64) pr.targets.splice(0, 32);
+  }
+  // 麥克風：每 64 個取樣算一次音量，突然變大就是彈了一下
+  function prProcess(e) {
+    var x = e.inputBuffer.getChannelData(0), sr = e.inputBuffer.sampleRate, n = x.length;
+    var t0 = e.playbackTime - 2 * n / sr - DETECT_LAG, thr = SENS[state.psens];
+    for (var a = 0; a < n; a += 64) {
+      var sum = 0, end = Math.min(n, a + 64);
+      for (var k = a; k < end; k++) sum += x[k] * x[k];
+      var rms = Math.sqrt(sum / (end - a)), t = t0 + a / sr;
+      if (rms > thr && rms > pr.slow * 2.2 && t - pr.last > 0.1) { pr.last = t; prOnset(t); }
+      pr.slow += (rms - pr.slow) * (rms > pr.slow ? 0.5 : 0.016);   // 很快跟上、慢慢放掉，餘音不會被當成又彈一下
+    }
+  }
+  function prStop(msg) {
+    if (pr.mic) {
+      try { pr.mic.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+      try { pr.mic.source.disconnect(); pr.mic.node.disconnect(); } catch (e) {}
+      pr.mic = null;
+    }
+    pr.on = false;
+    $('pracOn').setAttribute('aria-checked', 'false');
+    $('pracBar').hidden = true; $('pracBar').classList.remove('pass');
+    $('pracNote').textContent = msg || '';
+    Array.prototype.forEach.call(beatsBox.children, function (d) { d.classList.remove('hit', 'miss'); });
+    applyVol();
+  }
+  function prStart() {
+    $('pracNote').textContent = '';
+    var onPages = /github\.io$|^localhost$|^127\.0\.0\.1$/.test(location.hostname);
+    if (!ensureCtx() || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      prStop(onPages ? '這個瀏覽器不能使用麥克風。' : '這個網址不能使用麥克風，請改開 ninetenyu.github.io/guitar-practice'); return;
+    }
+    // 開回音消除，盡量不要把喇叭放出來的節拍聲當成你彈的
+    navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false } })
+      .then(function (stream) {
+        var source = ctx.createMediaStreamSource(stream);
+        var node = ctx.createScriptProcessor(1024, 1, 1), mute = ctx.createGain();
+        mute.gain.value = 0;
+        node.onaudioprocess = prProcess;
+        source.connect(node); node.connect(mute); mute.connect(ctx.destination);   // 要接到輸出才會運作，音量是 0
+        pr.mic = { stream: stream, source: source, node: node };
+        pr.on = true; pr.slow = 0; pr.last = 0;
+        $('pracOn').setAttribute('aria-checked', 'true');
+        $('pracBar').hidden = false; $('pracBar').classList.remove('pass');
+        applyVol();
+        if (playing) { stop(); }
+        pr.streak = 0; prCount(); prMsg('按開始。第一小節是預備');
+      }, function () {
+        prStop(onPages ? '麥克風沒有開啟。請在瀏覽器的網站設定裡允許麥克風，再開一次。' : '這個網址不能使用麥克風，請改開 ninetenyu.github.io/guitar-practice');
+      });
+  }
+  function renderPrac() {
+    $('pneedOut').textContent = state.pneed;
+    $('ptolOut').textContent = '±' + state.ptol;
+    $('pcompOut').textContent = (state.pcomp > 0 ? '+' : '') + state.pcomp;
+    $('pmute').setAttribute('aria-checked', String(state.pmute));
+    chips($('punit'), [['bar', '整小節都對'], ['beat', '每一拍']], 'punit', function () { pr.streak = 0; prCount(); });
+    chips($('psens'), [['low', '低'], ['mid', '中'], ['high', '高']], 'psens');
+    prCount();
+  }
+  function prStep(id, key, d, lo, hi) {
+    $(id).addEventListener('click', function () { state[key] = clamp(state[key] + d, lo, hi); renderPrac(); save(); });
+  }
+  $('pracOn').addEventListener('click', function () { pr.on ? prStop() : prStart(); });
+  prStep('pneedDown', 'pneed', -1, 1, 20); prStep('pneedUp', 'pneed', 1, 1, 20);
+  prStep('ptolDown', 'ptol', -10, 30, 120); prStep('ptolUp', 'ptol', 10, 30, 120);
+  prStep('pcompDown', 'pcomp', -10, -300, 300); prStep('pcompUp', 'pcomp', 10, -300, 300);
+  $('pmute').addEventListener('click', function () { state.pmute = !state.pmute; renderPrac(); applyVol(); save(); });
+
   // ---- 操作 ----
-  playBtn.addEventListener('click', function () { playing ? stop() : start(); });
+  // 中間的鈕：點一下開始或停止。播放中在 2 秒內接著連點，就當成點拍測速（不會停），速度跟著你點的間隔走。
+  var taps = [];
+  playBtn.addEventListener('click', function (e) {
+    $('pracBar').classList.remove('pass');
+    var now = performance.now(), gap = taps.length ? now - taps[taps.length - 1] : Infinity;
+    if (e.detail !== 0 && playing && gap < 2000) {
+      taps.push(now); if (taps.length > 6) taps.shift();
+      setBpm(60000 / ((taps[taps.length - 1] - taps[0]) / (taps.length - 1)));
+      return;
+    }
+    taps = [now];
+    playing ? stop() : start();
+  });
 
   // 轉盤：繞著中心拖動，順時針加快
   var drag = null;
@@ -452,18 +640,7 @@
   holdable($('bpmDown'), -1);
   holdable($('bpmUp'), 1);
 
-  var taps = [];
-  tapBtn.addEventListener('pointerdown', function () {
-    var now = performance.now();
-    if (taps.length && now - taps[taps.length - 1] > 2000) taps = [];
-    taps.push(now);
-    if (taps.length > 6) taps.shift();
-    if (taps.length >= 2) setBpm(60000 / ((taps[taps.length - 1] - taps[0]) / (taps.length - 1)));
-    tapBtn.classList.add('hit');
-    setTimeout(function () { tapBtn.classList.remove('hit'); }, 90);
-  });
-
-  // 每格音量：按住上下滑，往上大聲、往下小聲，滑到底是靜音。點一下不會改，避免誤觸。
+  // 每格音量：按住上下滑，往上大聲、往下小聲，滑到底是靜音。點一下也可以，會依序切換。
   function setLevel(b, l) {
     var arr = b.dataset.k === 'n' ? state.nlevels : state.levels, i = +b.dataset.i;
     l = clamp(l, 0, 3);
@@ -481,17 +658,20 @@
   var STEP_PX = 22, slide = null;
   beatsBox.addEventListener('pointerdown', function (e) {
     var b = e.target.closest('.beat'); if (!b) return;
-    slide = { b: b, y: e.clientY, l: levelOf(b), id: e.pointerId };
+    slide = { b: b, y: e.clientY, l: levelOf(b), id: e.pointerId, moved: false };
     try { b.setPointerCapture(e.pointerId); } catch (err) {}
     b.classList.add('drag');
   });
   beatsBox.addEventListener('pointermove', function (e) {
     if (!slide || e.pointerId !== slide.id) return;
-    setLevel(slide.b, slide.l + Math.round((slide.y - e.clientY) / STEP_PX));
+    if (Math.abs(slide.y - e.clientY) > 8) slide.moved = true;
+    if (slide.moved) setLevel(slide.b, slide.l + Math.round((slide.y - e.clientY) / STEP_PX));
   });
   function endSlide(e) {
     if (!slide || e.pointerId !== slide.id) return;
-    slide.b.classList.remove('drag'); slide = null;
+    slide.b.classList.remove('drag');
+    if (!slide.moved && e.type === 'pointerup') setLevel(slide.b, (slide.l + 3) % 4);   // 點一下：重音 → 一般 → 輕音 → 靜音
+    slide = null;
   }
   beatsBox.addEventListener('pointerup', endSlide);
   beatsBox.addEventListener('pointercancel', endSlide);
@@ -547,7 +727,7 @@
 
   window.Metro = {
     state: state,
-    boot: function (d) { load(); if (d) normalize(d); drawRing(); renderAll(); },
+    boot: function (d) { load(); if (d) normalize(d); drawRing(); renderAll(); renderPrac(); },
     // 給其他分頁共用同一個 AudioContext
     audio: function () { return ensureCtx() ? ctx : null; }
   };

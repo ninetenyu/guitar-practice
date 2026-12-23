@@ -18,6 +18,7 @@
   --accent: #b4610c;
   --accent-ink: #fffaf2;
   --good: #1f7a4d;
+  --bad: #c0392b;
   --font-display: "Red Hat Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --font-body: system-ui, -apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
   color-scheme: light;
@@ -32,6 +33,7 @@
     --accent: #eba23c;
     --accent-ink: #1c1304;
     --good: #58c08a;
+    --bad: #ef6b5e;
     color-scheme: dark;
   }
 }
@@ -44,6 +46,7 @@
   --accent: #eba23c;
   --accent-ink: #1c1304;
   --good: #58c08a;
+    --bad: #ef6b5e;
   color-scheme: dark;
 }
 
@@ -190,7 +193,23 @@ h2 { margin: 0; font-size: 14px; font-weight: 600; color: var(--muted); }
   color: var(--muted); text-align: center; line-height: 1;
 }
 .beat.n .num { color: var(--accent); font-weight: 700; }
+.beat .bar::after { content: ""; position: absolute; inset: 0; background: var(--ink); opacity: 0; pointer-events: none; }
 .beat.on .bar { border-color: var(--ink); transform: scale(1.06); }
+.beat.on .bar::after { animation: lit .42s ease-out; }
+@keyframes lit { 0% { opacity: .95; } 100% { opacity: 0; } }
+/* 每小節第 1 拍：拍子格下面閃一條橫光 */
+.downbeat { height: 6px; border-radius: 3px; margin-top: 8px; background: var(--accent); opacity: 0; }
+.downbeat.go { animation: lit .5s ease-out; }
+/* 節拍練習：對到的格子綠框，沒對到紅框 */
+.beat.hit .bar { border-color: var(--good); } .beat.hit .num { color: var(--good); }
+.beat.miss .bar { border-color: var(--bad); } .beat.miss .num { color: var(--bad); }
+.prac-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; min-height: 28px; }
+.prac-bar b { font-family: var(--font-display); font-size: 18px; flex: 0 0 auto; }
+.prac-msg { font-size: 14px; color: var(--muted); }
+.prac-msg.good { color: var(--good); } .prac-msg.bad { color: var(--bad); }
+.prac-bar.pass { color: var(--good); } .prac-bar.pass .prac-msg { font-weight: 700; font-size: 16px; }
+#pracNote:empty { display: none; }
+.settings + .settings { margin-top: 12px; }
 .beat.on .fill { background: var(--ink); opacity: 1; }
 .beat[data-level="3"].on .bar { border-color: var(--accent); }
 .beat[data-level="3"].on .fill { background: var(--accent); }
@@ -242,7 +261,8 @@ input[type="range"]::-moz-range-thumb {
 }
 .set:first-child { border-top: 0; }
 .set.stack { flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 0; }
-.set .label { font-size: 14px; color: var(--muted); flex: 0 0 auto; }
+.set .label { font-size: 14px; color: var(--muted); flex: 0 1 auto; min-width: 0; }
+.set .stepper, .set .switch { flex: 0 0 auto; }
 .set .label small { display: block; font-size: 12px; }
 .stepper { display: flex; align-items: center; gap: 4px; }
 .stepper button {
@@ -408,7 +428,9 @@ input[type="range"]::-moz-range-thumb {
           <span class="timer" id="timer"><span class="time" id="timeText">00:00</span><span class="tlabel" id="timeLabel">已練習</span></span>
         </div>
       </div>
-      <div class="beats" id="beats" role="group" aria-label="每一格的音量：按住上下滑，往上大聲、往下小聲，滑到底是靜音"></div>
+      <div class="beats" id="beats" role="group" aria-label="每一格的音量：按住上下滑或點一下切換"></div>
+      <div class="downbeat" id="downbeat" aria-hidden="true"></div>
+      <div class="prac-bar" id="pracBar" role="status" hidden><span class="prac-msg" id="pracMsg"></span><b id="pracCount">0 / 3</b></div>
     </section>
 
     <div class="dial" id="dial" tabindex="0" role="slider" aria-label="每分鐘拍數，繞著轉盤拖動調整"
@@ -422,7 +444,51 @@ input[type="range"]::-moz-range-thumb {
         <button class="arrow" type="button" id="bpmUp" aria-label="快 1 BPM"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
       </div>
     </div>
-    <p class="hint">繞著轉盤拖動調整速度，箭頭一次 1 BPM（按住連續）</p>
+    <p class="hint">繞著轉盤拖動調整速度，箭頭一次 1 BPM。播放中連點中間的鈕可以測速</p>
+
+    <section class="settings" aria-label="節拍練習">
+      <div class="set">
+        <span class="label">節拍練習<small>用麥克風聽你彈，彈在拍點上才算對</small></span>
+        <button class="switch" type="button" id="pracOn" role="switch" aria-checked="false" aria-label="節拍練習"></button>
+      </div>
+      <p class="mic-msg" id="pracNote" role="status"></p>
+      <div class="set">
+        <span class="label">過關要連續幾次</span>
+        <div class="stepper">
+          <button type="button" id="pneedDown" aria-label="少一次">−</button>
+          <output id="pneedOut">3</output>
+          <button type="button" id="pneedUp" aria-label="多一次">+</button>
+        </div>
+      </div>
+      <div class="set stack">
+        <span class="label">一次怎麼算</span>
+        <div class="chips even" id="punit" role="group" aria-label="一次怎麼算"></div>
+      </div>
+      <div class="set">
+        <span class="label">容許誤差<small>毫秒，數字越小越嚴格</small></span>
+        <div class="stepper">
+          <button type="button" id="ptolDown" aria-label="更嚴格">−</button>
+          <output id="ptolOut">±60</output>
+          <button type="button" id="ptolUp" aria-label="更寬鬆">+</button>
+        </div>
+      </div>
+      <div class="set stack">
+        <span class="label">麥克風靈敏度</span>
+        <div class="chips even" id="psens" role="group" aria-label="麥克風靈敏度"></div>
+      </div>
+      <div class="set">
+        <span class="label">延遲校正<small>老是顯示「晚」就調大，老是「早」就調小</small></span>
+        <div class="stepper">
+          <button type="button" id="pcompDown" aria-label="調小">−</button>
+          <output id="pcompOut">0</output>
+          <button type="button" id="pcompUp" aria-label="調大">+</button>
+        </div>
+      </div>
+      <div class="set">
+        <span class="label">只看亮光不出聲<small>練習時節拍器靜音，避免麥克風聽到它</small></span>
+        <button class="switch" type="button" id="pmute" role="switch" aria-checked="false" aria-label="只看亮光不出聲"></button>
+      </div>
+    </section>
 
     <section class="settings" aria-label="設定">
       <div class="set">
@@ -458,16 +524,12 @@ input[type="range"]::-moz-range-thumb {
         <div class="patterns" id="patterns" role="group" aria-label="每拍節奏"></div>
       </div>
       <div class="set">
-        <span class="label">點拍測速<small>跟著音樂連點幾下</small></span>
-        <button class="tap" type="button" id="tap">點這裡</button>
-      </div>
-      <div class="set">
         <label class="label" for="vol">音量</label>
         <input type="range" id="vol" min="0" max="100" step="1" value="80">
       </div>
     </section>
 
-    <p class="note">沒有聲音時，請關閉手機的靜音模式並調高媒體音量。<br>版本 12</p>
+    <p class="note">沒有聲音時，請關閉手機的靜音模式並調高媒體音量。<br>版本 13</p>
   </section>
 
   <!-- 和弦 -->
@@ -573,7 +635,7 @@ input[type="range"]::-moz-range-thumb {
 </nav>
 
 <script src="voice.js?v=2"></script>
-<script src="metronome.js?v=12"></script>
+<script src="metronome.js?v=13"></script>
 <script src="guitar.js?v=12"></script>
 <script>
 // 分頁切換（依網址的 #name）與狀態保存
